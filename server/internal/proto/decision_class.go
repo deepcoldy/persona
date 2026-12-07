@@ -142,6 +142,7 @@ func SettingDecisionClass(key, action string, hasFields bool) DecisionClass {
 		key == "assistant.hidden_dirs",
 		key == "assistant.blocked_herdr_sessions",
 		key == "agents.blocked_claude_dirs",
+		key == "agents.op_guard",
 		strings.HasPrefix(key, "extension."):
 		return DecisionOwnerKnows
 	}
