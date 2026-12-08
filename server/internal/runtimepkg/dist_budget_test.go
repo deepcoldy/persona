@@ -289,7 +289,13 @@ func TestDistBudget(t *testing.T) {
 	// measurement reproduces at 433,177 B on a Linux host with the module-pinned Go 1.27.1 (GOTOOLCHAIN=auto) at
 	// the budget branch base 5022dee5db (current origin/main); the macOS release runner reported the identical
 	// number. Raise the budget by the measured 1,155 B rather than weakening the gate (#25683).
-	const budget = 433_177
+	// Antigravity stale background shell detection and conservative recovery (bounded periodic probe while
+	// backgroundWaiting in acp.js, IsDaemon/matchedTool/path-validated output_file parsing in background.js,
+	// per-sample O_NOFOLLOW + /proc/self/fd root-checked log probing, dedicated-ACP/cwd-attributed Linux /proc
+	// TTY stdin deadlock verification in stale-shell.js, and background_stalled_since surfacing in runtime.js)
+	// adds 7,703 B measured locally with module-pinned Go 1.27.1 (433,177 B -> 440,880 B). Raise the budget to
+	// the exact measured size rather than weakening the gate.
+	const budget = 440_880
 	_, out := generateIntegrations(t)
 	entries, err := os.ReadDir(out)
 	if err != nil {
