@@ -1686,7 +1686,7 @@ struct StreamingText: View {
         // Its words fade in as they are revealed (#26420), with Reply Animation on and Reduce Motion off.
         let fades = reveals && !done
         StreamingMarkdown(text: done || !reveals ? text : reveal.shown(of: text),
-                          fade: fades ? reveal.fades : nil, fading: fades && reveal.fading)
+                          fade: fades ? reveal.fades : nil, fadeStep: reveal.fadeStep)
             .onChange(of: text, initial: true) { _, new in reveal.receive(new, revealing: reveals) }
             .onChange(of: done) { _, done in if done { reveal.finish() } }
             .onChange(of: reveals) { _, on in if !on { reveal.finish() } }
@@ -1703,8 +1703,8 @@ private struct StreamingMarkdown: View {
     var text: String
     /// The block being written fades its new words in (`StreamFadeModifier`); nil: drawn as it is.
     var fade: StreamFadeStore?
-    /// A fade runs: frames are drawn for it.
-    var fading = false
+    /// The reveal's step: each one's new words fade in together.
+    var fadeStep = 0
 
     var body: some View {
         #if DEBUG
@@ -1717,7 +1717,7 @@ private struct StreamingMarkdown: View {
                     .padding(.top, i == 0 ? 0 : StreamChunks.gap(after: parts.done[i - 1], before: chunk))
             }
             StreamTailBlock(tail: parts.tail).equatable()
-                .modifier(StreamFadeModifier(store: fade, active: fading))
+                .modifier(StreamFadeModifier(store: fade, step: fadeStep))
                 .padding(.top, parts.done.last.map { StreamChunks.gap(after: $0, before: parts.tail) } ?? 0)
         }
         .markdownSoftBreakMode(.lineBreak) // as the finished reply (`AssistantText`)
@@ -1738,8 +1738,8 @@ private struct StreamTailBlock: View, Equatable {
     }
 }
 
-/// Drives `StreamReveal` with the display's frames: a display link runs only while received text waits to be shown or
-/// its fade runs (P9), 10 times a second, and stops when the view goes. On the Mac (frozen, docs/apple/mac.md) the text shows
+/// Drives `StreamReveal` with the display's frames: a display link runs only while received text waits to be shown
+/// (P9), 10 times a second, and stops when the view goes. On the Mac (frozen, docs/apple/mac.md) the text shows
 /// as it comes.
 @MainActor @Observable
 final class StreamRevealClock {
@@ -1747,16 +1747,15 @@ final class StreamRevealClock {
     private var revision = 0
     @ObservationIgnored private var reveal: StreamReveal?
     @ObservationIgnored private var link: CADisplayLink?
-    /// What the shown words' fade knows (#26420), and until when it runs: each change of what is shown starts one, and
-    /// the link keeps going until it ends, then the view stops drawing frames for it. Only while revealing.
+    /// What the shown words' fade knows (#26420), and its step: each change of what is shown while revealing is one,
+    /// whose new words fade in together.
     @ObservationIgnored let fades = StreamFadeStore()
-    @ObservationIgnored private var fadeUntil: CFTimeInterval = 0
+    @ObservationIgnored private var step = 0
     @ObservationIgnored private var fadesOn = false
 
-    /// A fade runs now.
-    var fading: Bool {
+    var fadeStep: Int {
         _ = revision
-        return CACurrentMediaTime() < fadeUntil
+        return step
     }
 
     /// What of `text` to draw. `text` is the newest the view was given; `receive` takes it in right after this redraw,
@@ -1776,29 +1775,20 @@ final class StreamRevealClock {
         guard revealing else {
             reveal = StreamReveal(text)
             reveal?.finish()
-            fadeUntil = 0
             return stop()
         }
         let now = CACurrentMediaTime()
         let before = reveal?.shown.utf8.count
         if reveal == nil { reveal = StreamReveal(text) } else { reveal?.receive(text, at: now) }
-        if reveal?.shown.utf8.count != before { startFade(now) }
+        if reveal?.shown.utf8.count != before, fadesOn { step += 1 }
         revision &+= 1
         if reveal?.caughtUp == false { start() }
     }
 
     func finish() {
         reveal?.finish()
-        fadeUntil = 0
         revision &+= 1
         stop()
-    }
-
-    private func startFade(_ now: CFTimeInterval) {
-        guard fadesOn else { return }
-        fadeUntil = now + StreamFadeStore.window
-        fades.arm(until: fadeUntil)
-        start()
     }
 
     func stop() {
@@ -1808,7 +1798,7 @@ final class StreamRevealClock {
 
     /// Back on screen: what still waits goes on (a stream that paused meanwhile sends nothing to restart it).
     func resume() {
-        if reveal?.caughtUp == false || CACurrentMediaTime() < fadeUntil { start() }
+        if reveal?.caughtUp == false { start() }
     }
 
     private func start() {
@@ -1827,15 +1817,11 @@ final class StreamRevealClock {
         guard var r = reveal else { return stop() }
         let moved = r.advance(to: link.timestamp, maxStep: 0.2) // a step is a tenth of a second
         reveal = r
-        if moved { startFade(link.timestamp) }
-        if moved { revision &+= 1 }
-        guard r.caughtUp, link.timestamp >= fadeUntil else { return }
-        // Nothing waits and the last fade is over: the view stops drawing frames for it.
-        if fadeUntil > 0 {
-            fadeUntil = 0
+        if moved {
+            if fadesOn { step += 1 }
             revision &+= 1
         }
-        stop()
+        if r.caughtUp { stop() }
     }
 
     private final class Tick: NSObject {

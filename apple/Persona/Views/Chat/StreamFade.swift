@@ -2,25 +2,23 @@ import QuartzCore
 import Synchronization
 import SwiftUI
 
-/// The words of a streaming reply fade in as they are revealed (#26420), as the web's do (`wordFade.ts`: 150 ms each,
-/// one after another). Only the drawing changes: the reveal still lays the reply out 10 times a second
-/// (`StreamRevealClock`, whole words since #26224), and while a fade runs a `TextRenderer` redraws the glyphs already laid
-/// out with their opacity, each frame, without laying anything out again.
+/// What a streaming reply's reveal shows new fades in (#26420): each step's new words together, over 150 ms (the web's
+/// `FADE_MS`, `wordFade.ts`). Only the drawing changes: the reveal still lays the reply out 10 times a second
+/// (`StreamRevealClock`, whole words since #26224), and each step is one SwiftUI animation of `StreamFadeRenderer`'s
+/// value, which redraws the glyphs already laid out with their opacity.
+///
+/// A fade per word on its own timeline (a renderer given the time every frame, like the web) cost the main thread
+/// about twice what the reveal does on the recorded streams (#26420: 550 / 525 ms/s against 291 / 265); this is the
+/// issue's fallback, one animation a step.
 ///
 /// MarkdownUI draws the block being written as several `Text`s (paragraphs, list items, cells) and says nothing of which
 /// characters are new, so the store tells them apart by their layout: a reveal only appends whole words, so a `Text`
 /// that grew starts with the glyphs, at the same places, of one drawn before, and its glyphs past those are new. The
 /// caret (" ▍") that ends a growing paragraph moves at every step: the old caret's places may differ, and the new caret
-/// shows at once. A `Text` laid out again with as many glyphs (a table's columns widened) keeps its timeline.
+/// shows at once. A `Text` laid out again with as many glyphs (a table's columns widened) keeps its steps.
 nonisolated final class StreamFadeStore: Sendable {
-    /// One fade's length, as the web's (`FADE_MS`).
-    static let fade: CFTimeInterval = 0.15
-    /// Each new glyph starts this much after the one before it, at most `staggerMax` after a step's first: about the
-    /// web's 16 ms a word.
-    static let stagger: CFTimeInterval = 0.004
-    static let staggerMax: CFTimeInterval = 0.16
-    /// How long after a reveal step its fades may still run.
-    static let window: CFTimeInterval = staggerMax + fade + 0.05
+    /// One step's fade.
+    static let fade: TimeInterval = 0.15
     /// Layouts kept (the block being written has a few `Text`s; the least recently drawn go first).
     static let keep = 64
     /// The caret after a growing paragraph's words: " ▍" (`StreamTail`).
@@ -30,57 +28,55 @@ nonisolated final class StreamFadeStore: Sendable {
     private struct Place: Equatable { var line: Int; var x: Int }
     private struct Entry {
         var places: [Place]
-        /// When each glyph starts to fade in; 0 = shown at once.
-        var births: [CFTimeInterval]
-        var used: CFTimeInterval
+        /// The reveal step each glyph came with; 0: shown at once.
+        var steps: [Int]
+        var used: UInt64
     }
 
-    private let entries = Mutex<[Key: Entry]>([:])
-    /// Until when new glyphs fade (the reveal's step plus `window`, while frames are drawn for it); after it, a glyph
-    /// that appears shows at once, so text drawn while no frames follow is never left faded out.
-    private let armed = Mutex<CFTimeInterval>(0)
+    private struct State {
+        var entries: [Key: Entry] = [:]
+        var clock: UInt64 = 0
+    }
 
-    func arm(until t: CFTimeInterval) { armed.withLock { $0 = t } }
+    private let state = Mutex(State())
 
-    /// When each of `layout`'s glyphs starts to fade in (found, or made at `now` for the new ones).
-    func births(for layout: Text.Layout, now: CFTimeInterval) -> [CFTimeInterval] {
+    /// The step each of `layout`'s glyphs came with (found, or `step` for the new ones).
+    func steps(for layout: Text.Layout, step: Int) -> [Int] {
         let key = Self.key(layout)
         guard key.count > 0 else { return [] }
-        let fadesNew = now < armed.withLock { $0 }
-        return entries.withLock { entries in
-            if var hit = entries[key] {
+        return state.withLock { state in
+            state.clock &+= 1
+            let now = state.clock
+            if var hit = state.entries[key] {
                 hit.used = now
-                entries[key] = hit
-                return hit.births
+                state.entries[key] = hit
+                return hit.steps
             }
             let places = Self.places(layout, count: key.count)
             // The earlier layout this one continues: it starts with all of that one but at most its last two glyphs,
-            // the " ▍" a growing paragraph ends in (`StreamTail`), whose places the next glyphs take (kerned: a "." after
-            // a "y" sits further left than the space did). The longest such start wins.
+            // the " ▍" a growing paragraph ends in, whose places the next glyphs take (kerned: a "." after a "y" sits
+            // further left than the space did). The longest such start wins.
             var kept = 0
             var parent: Entry?
-            for e in entries.values where e.places.count - Self.caretGlyphs <= places.count {
+            for e in state.entries.values where e.places.count - Self.caretGlyphs <= places.count {
                 let common = Self.commonStart(e.places, places)
                 if common >= e.places.count - Self.caretGlyphs, common > kept || parent == nil { (kept, parent) = (common, e) }
             }
-            // Nothing it continues, but one as long drawn lately: the same text laid out again (a table's columns widened).
-            if parent == nil, let same = entries.values.filter({ $0.places.count == places.count }).max(by: { $0.used < $1.used }) {
+            // Nothing it continues, but one as long drawn lately: the same text laid out again.
+            if parent == nil, let same = state.entries.values.filter({ $0.places.count == places.count }).max(by: { $0.used < $1.used }) {
                 (kept, parent) = (places.count, same)
             }
-            var births = [CFTimeInterval](repeating: 0, count: places.count)
-            if let parent { births.replaceSubrange(0..<kept, with: parent.births[0..<kept]) }
-            // Past what it continues the glyphs are new. When it replaced the old caret, its own last two glyphs are the
-            // new caret: shown at once, not faded in at every step.
-            let movedCaret = parent.map { kept < $0.places.count } ?? false
-            let fresh = places.count - kept - (movedCaret ? Self.caretGlyphs : 0)
-            if fadesNew {
-                for i in 0..<max(0, fresh) { births[kept + i] = now + min(Self.staggerMax, Double(i) * Self.stagger) }
+            var steps = [Int](repeating: step, count: places.count)
+            if let parent { steps.replaceSubrange(0..<kept, with: parent.steps[0..<kept]) }
+            // When it replaced the old caret, its own last two glyphs are the new caret: shown at once.
+            if let parent, kept < parent.places.count {
+                for i in max(kept, places.count - Self.caretGlyphs)..<places.count { steps[i] = 0 }
             }
-            if entries.count >= Self.keep, let oldest = entries.min(by: { $0.value.used < $1.value.used }) {
-                entries[oldest.key] = nil
+            if state.entries.count >= Self.keep, let oldest = state.entries.min(by: { $0.value.used < $1.value.used }) {
+                state.entries[oldest.key] = nil
             }
-            entries[key] = Entry(places: places, births: births, used: now)
-            return births
+            state.entries[key] = Entry(places: places, steps: steps, used: now)
+            return steps
         }
     }
 
@@ -118,34 +114,42 @@ nonisolated final class StreamFadeStore: Sendable {
     }
 }
 
-/// Draws a streaming block's glyphs with their fade at `time` (seconds on `CACurrentMediaTime`).
+/// Draws a streaming block's glyphs: those of step k at opacity `value - (k - 1)`. `value` is animated to `step` at each
+/// reveal step, so a step's new glyphs go from clear to solid together; glyphs of earlier steps are solid.
 nonisolated struct StreamFadeRenderer: TextRenderer {
     let store: StreamFadeStore
-    let time: CFTimeInterval
+    let step: Int
+    var value: Double
+
+    var animatableData: Double {
+        get { value }
+        set { value = newValue }
+    }
 
     func draw(layout: Text.Layout, in ctx: inout GraphicsContext) {
-        let births = store.births(for: layout, now: time)
-        guard let last = births.max(), last + StreamFadeStore.fade > time else {
+        let steps = store.steps(for: layout, step: step)
+        let solid = Int(value.rounded(.down)) // glyphs of steps up to here are in
+        guard let last = steps.max(), last > solid else {
             for line in layout { ctx.draw(line) }
             return
         }
         #if DEBUG || PERF_SIGNPOST
-        StreamFadeTrace.frame(time)
+        StreamFadeTrace.frame(CACurrentMediaTime())
         #endif
         var i = 0
         for line in layout {
             let count = line.reduce(0) { $0 + $1.count }
             // A line whose glyphs are all in is drawn whole.
-            if births[i..<min(births.count, i + count)].allSatisfy({ $0 + StreamFadeStore.fade <= time }) {
+            if steps[i..<min(steps.count, i + count)].allSatisfy({ $0 <= solid }) {
                 ctx.draw(line)
                 i += count
                 continue
             }
             for run in line {
                 for g in run.indices {
-                    let born = i < births.count ? births[i] : 0
+                    let k = i < steps.count ? steps[i] : 0
                     i += 1
-                    let a = born == 0 ? 1 : min(1, max(0, (time - born) / StreamFadeStore.fade))
+                    let a = k <= solid ? 1 : min(1, max(0, value - Double(k - 1)))
                     if a <= 0 { continue }
                     if a >= 1 { ctx.draw(run[g]); continue }
                     var c = ctx
@@ -157,16 +161,17 @@ nonisolated struct StreamFadeRenderer: TextRenderer {
     }
 }
 
-/// The block being written, drawn with its words fading in while `active`: a redraw a frame, nothing laid out again.
-/// Without a store (Reply Animation off, Reduce Motion) it is the block as it was, with nothing added.
+/// The block being written, its new words fading in step by step: one animation of the renderer's value a step, which
+/// SwiftUI draws without evaluating the block again. Without a store (Reply Animation off, Reduce Motion) it is the block
+/// as it was, with nothing added.
 struct StreamFadeModifier: ViewModifier {
     let store: StreamFadeStore?
-    var active: Bool
+    var step: Int
 
     func body(content: Content) -> some View {
         if let store {
-            TimelineView(.animation(minimumInterval: nil, paused: !active)) { _ in
-                content.textRenderer(StreamFadeRenderer(store: store, time: CACurrentMediaTime()))
+            content.animation(.linear(duration: StreamFadeStore.fade)) {
+                $0.textRenderer(StreamFadeRenderer(store: store, step: step, value: Double(step)))
             }
         } else {
             content
@@ -181,8 +186,8 @@ nonisolated enum StreamFadeTrace {
 
     static func frame(_ t: CFTimeInterval) {
         let new = times.withLock { times in
-            // Every growing `Text` of a frame draws with the same time: noted once.
-            guard times.last.map({ abs($0 - t) > 0.001 }) ?? true else { return false }
+            // Every growing `Text` of a frame draws at about the same time: noted once.
+            guard times.last.map({ abs($0 - t) > 0.004 }) ?? true else { return false }
             if times.count > 20_000 { times.removeFirst(10_000) }
             times.append(t)
             return true
