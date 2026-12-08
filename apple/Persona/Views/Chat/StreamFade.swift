@@ -10,8 +10,8 @@ import SwiftUI
 /// MarkdownUI draws the block being written as several `Text`s (paragraphs, list items, cells) and says nothing of which
 /// characters are new, so the store tells them apart by their layout: a reveal only appends whole words, so a `Text`
 /// that grew starts with the glyphs, at the same places, of one drawn before, and its glyphs past those are new. The
-/// caret that ends a growing paragraph moves at every step: the old caret's place may differ, and the new caret shows at
-/// once. A `Text` laid out again with as many glyphs (a table's columns widened) keeps its timeline.
+/// caret (" ▍") that ends a growing paragraph moves at every step: the old caret's places may differ, and the new caret
+/// shows at once. A `Text` laid out again with as many glyphs (a table's columns widened) keeps its timeline.
 nonisolated final class StreamFadeStore: Sendable {
     /// One fade's length, as the web's (`FADE_MS`).
     static let fade: CFTimeInterval = 0.15
@@ -23,6 +23,8 @@ nonisolated final class StreamFadeStore: Sendable {
     static let window: CFTimeInterval = staggerMax + fade + 0.05
     /// Layouts kept (the block being written has a few `Text`s; the least recently drawn go first).
     static let keep = 64
+    /// The caret after a growing paragraph's words: " ▍" (`StreamTail`).
+    static let caretGlyphs = 2
 
     private struct Key: Hashable { var count: Int; var lines: Int; var width: Int; var height: Int }
     private struct Place: Equatable { var line: Int; var x: Int }
@@ -52,25 +54,25 @@ nonisolated final class StreamFadeStore: Sendable {
                 return hit.births
             }
             let places = Self.places(layout, count: key.count)
-            // The longest earlier layout this one continues: all of it, or all but its last glyph (the caret, which moved).
+            // The earlier layout this one continues: it starts with all of that one but at most its last two glyphs,
+            // the " ▍" a growing paragraph ends in (`StreamTail`), whose places the next glyphs take (kerned: a "." after
+            // a "y" sits further left than the space did). The longest such start wins.
             var kept = 0
             var parent: Entry?
-            var caret = false
-            for e in entries.values where e.places.count <= places.count {
-                if e.places.count > kept, places.starts(with: e.places) {
-                    (kept, parent, caret) = (e.places.count, e, false)
-                } else if e.places.count - 1 > kept, e.places.count > 1, places.starts(with: e.places.dropLast()) {
-                    (kept, parent, caret) = (e.places.count - 1, e, true)
-                }
+            for e in entries.values where e.places.count - Self.caretGlyphs <= places.count {
+                let common = Self.commonStart(e.places, places)
+                if common >= e.places.count - Self.caretGlyphs, common > kept || parent == nil { (kept, parent) = (common, e) }
             }
-            // Nothing it continues, but one as long drawn lately: the same text laid out again.
+            // Nothing it continues, but one as long drawn lately: the same text laid out again (a table's columns widened).
             if parent == nil, let same = entries.values.filter({ $0.places.count == places.count }).max(by: { $0.used < $1.used }) {
                 (kept, parent) = (places.count, same)
             }
             var births = [CFTimeInterval](repeating: 0, count: places.count)
             if let parent { births.replaceSubrange(0..<kept, with: parent.births[0..<kept]) }
-            // Past what it continues the glyphs are new; the new caret (its last glyph, when the old one moved) shows at once.
-            let fresh = places.count - kept - (caret ? 1 : 0)
+            // Past what it continues the glyphs are new. When it replaced the old caret, its own last two glyphs are the
+            // new caret: shown at once, not faded in at every step.
+            let movedCaret = parent.map { kept < $0.places.count } ?? false
+            let fresh = places.count - kept - (movedCaret ? Self.caretGlyphs : 0)
             if fadesNew {
                 for i in 0..<max(0, fresh) { births[kept + i] = now + min(Self.staggerMax, Double(i) * Self.stagger) }
             }
@@ -80,6 +82,13 @@ nonisolated final class StreamFadeStore: Sendable {
             entries[key] = Entry(places: places, births: births, used: now)
             return births
         }
+    }
+
+    private static func commonStart(_ a: [Place], _ b: [Place]) -> Int {
+        var i = 0
+        let n = min(a.count, b.count)
+        while i < n, a[i] == b[i] { i += 1 }
+        return i
     }
 
     private static func key(_ layout: Text.Layout) -> Key {
