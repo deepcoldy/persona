@@ -2027,7 +2027,7 @@ func (s *Service) sendModel(ctx context.Context, machine, sid string, p map[stri
 		return err
 	}
 	if asked || picked {
-		s.models().KeepSendPick(ctx, machine, sid, l, asked, picked, p)
+		s.models().KeepSendPick(ctx, machine, sid, l, asked, picked, followsSetting, p)
 	}
 	return nil
 }

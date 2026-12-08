@@ -152,7 +152,7 @@ func TestKeepSendPickAndApplyAndCheckPickForFixedChannelRefusal(t *testing.T) {
 
 	// KeepSendPick saves an explicit follow-up model choice.
 	p := map[string]any{"launcher": "synth-fixed-claude", "model": "synth-beta", "effort": "medium"}
-	c.KeepSendPick(ctx, "box-a", "conv-fixed", "synth-fixed-claude", true, true, p)
+	c.KeepSendPick(ctx, "box-a", "conv-fixed", "synth-fixed-claude", true, true, false, p)
 	pick, ok := c.ModelPickOf(ctx, "box-a", "conv-fixed")
 	if !ok || pick.Launcher != "synth-fixed-claude" || pick.Model != "synth-beta" || pick.Effort != "medium" {
 		t.Fatalf("KeepSendPick stored %+v ok=%v", pick, ok)

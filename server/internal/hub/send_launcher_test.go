@@ -115,13 +115,19 @@ func TestMainConversationFollowsTheAssistantLauncher(t *testing.T) {
 		{"main-1", `{"text":"hi"}`, "ccc", ""},
 		{"main-1", `{"text":"hi","launcher":"other"}`, "other", ""},
 		{"main-1", `{"text":"hi","model":"m3"}`, "ccc", "m3"},
+		// what a message named was for that message: the next one follows the setting again (#26402)
+		{"main-1", `{"text":"hi"}`, "ccc", ""},
 		{"side-2", `{"text":"hi"}`, "sss", ""},
-		// The chat's menu: the app sends both; a model alone keeps the conversation's launcher.
+		// The chat's menu: the app sends both, and they become this conversation's pick (#26324): a model alone then
+		// keeps its launcher, and a message that names nothing runs on it.
 		{"side-2", `{"text":"hi","launcher":"other","model":"m2"}`, "other", "m2"},
-		{"side-2", `{"text":"hi","model":"m9"}`, "sss", "m9"},
-		// a scheduled task's own conversation follows the setting like the main one (#1544); a pick still wins
+		{"side-2", `{"text":"hi","model":"m9"}`, "other", "m9"},
+		{"side-2", `{"text":"hi"}`, "other", "m9"},
+		// a scheduled task's own conversation follows the setting like the main one (#1544); a pick still wins, for
+		// that message
 		{"daily-4", `{"text":"hi"}`, "ccc", ""},
 		{"daily-4", `{"text":"hi","launcher":"other"}`, "other", ""},
+		{"daily-4", `{"text":"hi"}`, "ccc", ""},
 	} {
 		if code, out := call(t, mux, "POST", "/api/v1/sessions/box/"+c.sid+"/messages", h.cfg.Token, c.body); code != 200 {
 			t.Fatalf("%s: %d %v", c.sid, code, out)

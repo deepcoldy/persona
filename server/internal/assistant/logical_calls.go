@@ -745,7 +745,7 @@ func (s *Service) logicalSendModel(ctx context.Context, machine, session string,
 				return true, err
 			}
 			if !inherited && askedLauncher != "" {
-				s.models().KeepSendPick(ctx, machine, session, askedLauncher, true, false, p)
+				s.models().KeepSendPick(ctx, machine, session, askedLauncher, true, false, false, p)
 			}
 			return true, nil
 		} else {

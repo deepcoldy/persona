@@ -879,9 +879,11 @@ func (c *Component) ResolveSendPick(ctx context.Context, machine, sid string, p 
 }
 
 // KeepSendPick persists a validated explicit launcher/model choice sent on a follow-up message so subsequent
-// model-less turns stay on it instead of reverting to an earlier pick or the purpose default.
-func (c *Component) KeepSendPick(ctx context.Context, machine, sid, askedLauncher string, asked, picked bool, p map[string]any) {
-	if c.host.Store() == nil {
+// model-less turns stay on it instead of reverting to an earlier pick or the purpose default (#26324). A conversation
+// that follows Main chat (followsSetting: the main one, a task's, a leader, the supervisor) keeps nothing: the message
+// ran on it once and the next follows the setting again (#26402); its own pick is PUT …/conversations/{id}/model.
+func (c *Component) KeepSendPick(ctx context.Context, machine, sid, askedLauncher string, asked, picked, followsSetting bool, p map[string]any) {
+	if c.host.Store() == nil || followsSetting {
 		return
 	}
 	used, _ := p["launcher"].(string)
@@ -929,7 +931,7 @@ func (c *Component) FinishLogicalSendPick(ctx context.Context, machine, sid, exe
 		}
 	}
 	if askedLauncher != "" || askedModel != "" {
-		c.KeepSendPick(ctx, machine, sid, askedLauncher, askedLauncher != "", askedModel != "", p)
+		c.KeepSendPick(ctx, machine, sid, askedLauncher, askedLauncher != "", askedModel != "", false, p)
 	}
 	return nil
 }
