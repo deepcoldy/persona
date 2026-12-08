@@ -1,6 +1,6 @@
-Plan work. Main/lead, readonly, user_requested, preapproved start now; others/owner_step wait for 开始. Queued≠started. Reuse via agent_send; retry via task_retry. Edits: readonly=false + write mode. Honor org readonly; owner closes terminals. Explicit repo wins; skip non-repo lookup. Rules: persona-work references/task-plan.md.
+Plan work. Main/lead, readonly, user_requested, preapproved start; others/owner_step wait for 开始. Queued≠started. Reuse via agent_send; retry via task_retry. Edits: readonly=false + write mode. Honor org readonly; owner closes terminals. Explicit repo URL/path wins; skip lookup for non-repo work; not a required preflight. Rules: persona-work references/task-plan.md.
 
-`wait_seconds` observes 1 immediately dispatchable task up to 50s: `completed` (`reply`), `question` (`interaction_id`), or `timeout`/`cancelled`/`unavailable`/`interrupted`/`failed`. Never answers, accepts, resends, or cancels; `task_review` applies. Older nodes time out.{{template "shared/mcp_language" .}}
+`wait_seconds` observes up to 50s after dispatch, inline: `completed`(this input's `reply`), `question`(pending `interaction_id`), `timeout`/`cancelled`/`unavailable`/`interrupted`/`failed`, known input/session ids. Never answers questions, accepts tasks, resends, cancels. `task_review` supervision applies. Older nodes time out, never an unrelated reply. Only an immediately dispatchable single-task plan waits.{{template "shared/mcp_language" .}}
 
 ```json
 {
@@ -37,10 +37,10 @@ Plan work. Main/lead, readonly, user_requested, preapproved start now; others/ow
             "type": "string",
             "description": "{{if eq .Lang "en"}}Card title in English, under 20 characters.{{else if eq .Lang "ja"}}カードに表示する日本語のタイトル（20文字未満）。{{else}}Chinese card title, <20 chars.{{end}}"
           },
-          "context": {"type": "string", "description": "extra facts"},
+          "context": {"type": "string"},
           "prompt": {
             "type": "string",
-            "description": "goal, bounds, facts"
+            "description": "goal/bounds/facts"
           },
           "skip_project_memory": {
             "type": "boolean",
@@ -48,11 +48,10 @@ Plan work. Main/lead, readonly, user_requested, preapproved start now; others/ow
           },
           "pool": {
             "type": "string",
-            "description": "pool id/alias"
+            "description": "pool id"
           },
           "machine": {
-            "type": "string",
-            "description": "machine id"
+            "type": "string"
           },
           "machine_policy": {
             "type": "string",
@@ -62,7 +61,7 @@ Plan work. Main/lead, readonly, user_requested, preapproved start now; others/ow
           "placement_constraints": {
             "type": "object",
             "additionalProperties": false,
-            "description": "when machine omitted",
+            "description": "if machine omitted",
             "properties": {
               "os": {"type": "string", "enum": ["linux", "darwin", "windows"]},
               "capabilities": {"type": "array", "maxItems": 16, "items": {"type": "string"}},
@@ -73,11 +72,11 @@ Plan work. Main/lead, readonly, user_requested, preapproved start now; others/ow
           },
           "cwd": {
             "type": "string",
-            "description": "abs or ~/ dir"
+            "description": "abs or ~/dir"
           },
           "workspace": {
             "type": ["string", "object"],
-            "description": "new/none/scratch or object",
+            "description": "new/none/scratch/object",
             "oneOf": [
               { "type": "string", "enum": ["new", "none", "scratch"] },
               { "type": "object", "required": ["none"], "additionalProperties": false, "properties": { "none": { "type": "boolean", "const": true } } },
@@ -118,26 +117,26 @@ Plan work. Main/lead, readonly, user_requested, preapproved start now; others/ow
           "role": {
             "type": "string",
             "enum": ["worker", "leader"],
-            "description": "leader starts/reviews workers"
+            "description": "leader starts/reviews work"
           },
           "ultracode": {
             "type": "boolean",
-            "description": "large tasks; not in prompt"
+            "description": "large task; not in prompt"
           },
           "agy_mode": {
             "type": "string",
             "enum": ["boost", "goal", "teamwork"],
-            "description": "agy only; empty: none"
+            "description": "agy only; empty none"
           },
           "multi_issue_report": {"type":"boolean","description":"multi-issue; needs findings"},
           "readonly": {
             "type": "boolean",
-            "description": "true: no edits/writes"
+            "description": "true: no edits"
           },
           "work_mode": {
             "type": "string",
             "enum": ["execute", "research", "coordinate"],
-            "description": "default by readonly"
+            "description": "default: readonly"
           },
           "completion_mode": {
             "type": "string",
@@ -146,7 +145,7 @@ Plan work. Main/lead, readonly, user_requested, preapproved start now; others/ow
           },
           "user_requested": {
             "type": "boolean",
-            "description": "only if the latest user message asked"
+            "description": "only if the latest message asked"
           },
           "owner_step": {"type": "string", "enum": ["money", "outward", "irreversible"]},
           "why": {
@@ -173,18 +172,18 @@ Plan work. Main/lead, readonly, user_requested, preapproved start now; others/ow
             },
             "description": "{{if eq .Lang "en"}}Forbidden actions or areas, in English.{{else if eq .Lang "ja"}}禁止事項・対象外（日本語）。{{else}}Forbidden actions or areas, in Chinese.{{end}}"
           },
-          "due": {"type": "string", "description": "date, RFC3339 or 2h/3d"},
+          "due": {"type": "string", "description": "RFC3339 or 2h/3d"},
           "continues": {
             "type": "string",
-            "description": "original todo id; needs continues_why"
+            "description": "original todo id; add continues_why"
           },
           "scope_revision": {
             "type": "string",
-            "description": "exact task_scope revision"
+            "description": "task_scope revision"
           },
           "continues_why": {
             "type": "string",
-            "description": "one-line reason"
+            "description": "one line"
           },
           "distinct_from": {
             "type": "array",
@@ -205,11 +204,11 @@ Plan work. Main/lead, readonly, user_requested, preapproved start now; others/ow
                 }
               }
             },
-            "description": "why each open todo differs"
+            "description": "why open todos differ"
           },
           "started_why": {
             "type": "string",
-            "description": "why start unrequested"
+            "description": "unrequested start why"
           },
           "attachments": {
             "type": "array",
@@ -217,7 +216,7 @@ Plan work. Main/lead, readonly, user_requested, preapproved start now; others/ow
             "items": {
               "type": "string"
             },
-            "description": "abs file paths"
+            "description": "abs paths"
           },
           "expect_minutes": {
             "type": "integer",
@@ -226,46 +225,45 @@ Plan work. Main/lead, readonly, user_requested, preapproved start now; others/ow
           },
           "project": {
             "type": "string",
-            "description": "existing kb project"
+            "description": "kb project"
           },
           "audience": {
             "type": "string",
             "enum": [
               "human",
               "autonomous"
-            ],
-            "description": "to-do audience"
+            ]
           },
           "direction_id": {
             "type": "string"
           },
           "part_of": {
             "type": "string",
-            "description": "parent request todo"
+            "description": "parent request"
           },
           "after": {
             "type": "array",
             "items": {
               "type": "string"
             },
-            "description": "prerequisite pieces"
+            "description": "prerequisites"
           },
           "todo_id": {
             "type": "string",
-            "description": "own todo without live Agent"
+            "description": "own todo, no live Agent"
           },
           "inbox_item": {
             "type": "string",
-            "description": "Inbox id or none"
+            "description": "Inbox id"
           },
           "tier": {
             "type": "string",
-            "description": "preset; explicit launch fields override"
+            "description": "preset; speed/launch override"
           },
           "speed": {
             "type": "string",
             "enum": ["standard", "fast", "ultrafast"],
-            "description": "standard/fast/ultrafast"
+            "description": "standard/fast/ultrafast speed"
           },
           "effort": {
             "type": "string",
