@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/nwverse/persona/server/internal/kbwire"
 )
 
 func lessonRecord(id, kind, text string) ProjectMemoryRecord {
@@ -272,7 +274,7 @@ func TestPlanLessonsMergesAndHonoursDeletions(t *testing.T) {
 		RetiredTextByID: map[string]string{"lesson-x": "Always rebuild everything.", "lesson-c": "Always rebuild everything."},
 		IDs:             map[string]bool{"lesson-a": true, "lesson-b": true, "lesson-c": true, "lesson-x": true}}
 	key := LessonKeyForCompletion("todo-9", now)
-	got := PlanLessons(cur, "todo-9", key, now, []FoundLesson{
+	got := PlanLessons(cur, "todo-9", key, now, []kbwire.FoundLesson{
 		{Kind: LessonMissingContext, Text: "Staging needs a separate token.", SameAs: "lesson-a"},
 		{Kind: LessonImprovement, Text: "run the focused test, before the whole suite", SameAs: ""},
 		{Kind: LessonImprovement, Text: "ALWAYS rebuild everything", SameAs: ""},
@@ -297,11 +299,11 @@ func TestPlanLessonsMergesAndHonoursDeletions(t *testing.T) {
 	for _, r := range got {
 		cur.IDs[r.ID] = true
 	}
-	if again := PlanLessons(cur, "todo-9", key, now, []FoundLesson{{Kind: LessonWastedStep, Text: "Something new."}}); again != nil {
+	if again := PlanLessons(cur, "todo-9", key, now, []kbwire.FoundLesson{{Kind: LessonWastedStep, Text: "Something new."}}); again != nil {
 		t.Fatalf("a completion learned from twice: %+v", again)
 	}
 	cur2 := ProjectLessons{Live: []ProjectMemoryRecord{old}, IDs: map[string]bool{"lesson-a": true}}
-	if again := PlanLessons(cur2, "todo-2", LessonKeyForCompletion("todo-2", now.Add(time.Hour)), now, []FoundLesson{{Kind: LessonMissingContext, Text: "x", SameAs: "lesson-a"}}); again != nil {
+	if again := PlanLessons(cur2, "todo-2", LessonKeyForCompletion("todo-2", now.Add(time.Hour)), now, []kbwire.FoundLesson{{Kind: LessonMissingContext, Text: "x", SameAs: "lesson-a"}}); again != nil {
 		t.Fatalf("the same to-do taught a lesson twice: %+v", again)
 	}
 }

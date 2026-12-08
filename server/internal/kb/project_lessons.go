@@ -14,6 +14,8 @@ import (
 	"strings"
 	"time"
 	"unicode"
+
+	"github.com/nwverse/persona/server/internal/kbwire"
 )
 
 // Lessons learned from accepted tasks (#12295; docs/assistant/todos.md "Lessons from accepted tasks"). They are typed
@@ -239,13 +241,6 @@ const (
 	LessonSourcesMost   = 5 // to-dos a lesson keeps as the ones that taught it
 )
 
-// FoundLesson is one tidied lesson returned by the retrospective model.
-type FoundLesson struct {
-	Kind   string
-	Text   string
-	SameAs string
-}
-
 // LessonKeyForCompletion deterministically keys one completion of a to-do among lesson IDs.
 func LessonKeyForCompletion(todoID string, doneAt time.Time) string {
 	h := fnv.New64a()
@@ -265,7 +260,7 @@ func LessonsLearned(l ProjectLessons, key string) bool {
 
 // PlanLessons computes the append-only lesson records for one completion (key, todoID) against cur: merging
 // repeats by SameAs or normalized text while honoring deletions and preserving owner-edited text.
-func PlanLessons(cur ProjectLessons, todoID, key string, now time.Time, found []FoundLesson) []ProjectMemoryRecord {
+func PlanLessons(cur ProjectLessons, todoID, key string, now time.Time, found []kbwire.FoundLesson) []ProjectMemoryRecord {
 	if LessonsLearned(cur, key) {
 		return nil
 	}
@@ -312,7 +307,7 @@ func PlanLessons(cur ProjectLessons, todoID, key string, now time.Time, found []
 			out = append(out, r)
 			continue
 		}
-		r := ProjectMemoryRecord{ID: id, Type: ProjectMemoryLesson, Kind: l.Kind, Conclusion: l.Text, TodoID: todoID,
+		r := ProjectMemoryRecord{ID: id, Type: ProjectMemoryLesson, Kind: string(l.Kind), Conclusion: l.Text, TodoID: todoID,
 			Verification: ProjectMemoryAccepted, RecordedAt: at, Seen: 1, FirstSeenAt: at, LastSeenAt: at, Sources: []string{todoID}}
 		byKey[k] = len(live)
 		live = append(live, r)

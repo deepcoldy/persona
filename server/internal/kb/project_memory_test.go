@@ -10,6 +10,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/nwverse/persona/server/internal/kbwire"
 )
 
 func projectMemoryEngine(t *testing.T, dir string) *Engine {
@@ -390,7 +392,7 @@ func TestSettleAcceptedProjectMemoryPromotesIdempotentlyAndPreservesConflicts(t 
 	}
 
 	doneAt := time.Date(2026, 12, 8, 2, 0, 0, 0, time.UTC)
-	in := AcceptedProjectMemoryInput{
+	in := kbwire.AcceptedOutcome{
 		TodoID:     "todo-1",
 		Agent:      "a1",
 		DoneAt:     doneAt,
@@ -443,12 +445,12 @@ func TestSettleAcceptedProjectMemoryPromotesIdempotentlyAndPreservesConflicts(t 
 
 	// Direct accepted settlement when no worker records existed for todo-3.
 	done3 := time.Date(2026, 12, 8, 3, 0, 0, 0, time.UTC)
-	if err := e2.SettleAcceptedProjectMemory("persona", AcceptedProjectMemoryInput{
+	if err := e2.SettleAcceptedProjectMemory("persona", kbwire.AcceptedOutcome{
 		TodoID:     "todo-3",
 		Agent:      "a3",
 		DoneAt:     done3,
 		Outcome:    "Shipped retry guard",
-		Decisions:  []AcceptedProjectMemoryDecision{{Question: "Backoff", Choice: "Exponential", Reason: "Avoid storms"}},
+		Decisions:  []kbwire.AcceptedDecision{{Question: "Backoff", Choice: "Exponential", Reason: "Avoid storms"}},
 		Pitfalls:   []string{"Reset backoff after success"},
 		RecordedAt: done3,
 	}); err != nil {

@@ -16,8 +16,10 @@ import (
 	"github.com/nwverse/persona/server/internal/db"
 	"github.com/nwverse/persona/server/internal/i18n"
 	"github.com/nwverse/persona/server/internal/kb"
+	"github.com/nwverse/persona/server/internal/kbwire"
 	"github.com/nwverse/persona/server/internal/prompts"
 	"github.com/nwverse/persona/server/internal/proto"
+	"github.com/nwverse/persona/server/internal/wireids"
 )
 
 // What a finished task came to (#2820, docs/assistant/todos.md "Record conclusions on completion"). When a task the main conversation opened (its todo
@@ -527,12 +529,9 @@ func (s *Service) writeOutcomeLine(ctx context.Context, t Todo, agents []outcome
 	}
 	line := outcomeLogLine(o)
 	source := kb.TodoLogSource + kb.TodoLogTitle(t.Title)
-	var settleIn kb.AcceptedProjectMemoryInput
-	if accepted && !doneAt.IsZero() {
-		settleIn = kb.AcceptedProjectMemoryInput{TodoID: t.ID, Agent: bySession, DoneAt: doneAt, Outcome: o.Outcome, Links: o.Links, Pitfalls: o.Pitfalls}
-		for _, d := range o.Decisions {
-			settleIn.Decisions = append(settleIn.Decisions, kb.AcceptedProjectMemoryDecision{Question: d.Question, Choice: d.Choice, Reason: d.Reason})
-		}
+	settleIn := kbwire.AcceptedOutcome{TodoID: wireids.TodoID(t.ID), Agent: bySession, DoneAt: doneAt, Outcome: o.Outcome, Links: o.Links, Pitfalls: o.Pitfalls}
+	for _, d := range o.Decisions { // settled only on acceptance, below
+		settleIn.Decisions = append(settleIn.Decisions, kbwire.AcceptedDecision{Question: d.Question, Choice: d.Choice, Reason: d.Reason})
 	}
 	for _, p := range s.outcomeProjects(ctx, e, t, agents) {
 		if _, err := e.Apply(kb.KindProject, p.Slug, kb.Update{Log: line, Source: source}); err != nil {

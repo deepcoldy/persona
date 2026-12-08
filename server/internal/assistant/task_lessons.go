@@ -9,6 +9,7 @@ import (
 	"github.com/nwverse/persona/server/internal/ai"
 	"github.com/nwverse/persona/server/internal/db"
 	"github.com/nwverse/persona/server/internal/kb"
+	"github.com/nwverse/persona/server/internal/kbwire"
 	"github.com/nwverse/persona/server/internal/prompts"
 	"github.com/nwverse/persona/server/internal/transcript"
 )
@@ -273,8 +274,8 @@ type lessonsReply struct {
 
 // tidyLessons keeps what the model answered that can be a lesson: a known kind, text that is not empty, at most
 // lessonsPerTask, each text once. One that looks like it holds a credential is dropped rather than shortened.
-func tidyLessons(r lessonsReply) []kb.FoundLesson {
-	var out []kb.FoundLesson
+func tidyLessons(r lessonsReply) []kbwire.FoundLesson {
+	var out []kbwire.FoundLesson
 	seen := map[string]bool{}
 	for _, l := range r.Lessons {
 		kind, text := strings.TrimSpace(l.Kind), clip(oneLine(l.Text), lessonTextMax)
@@ -283,7 +284,7 @@ func tidyLessons(r lessonsReply) []kb.FoundLesson {
 			continue
 		}
 		seen[key] = true
-		out = append(out, kb.FoundLesson{Kind: kind, Text: text, SameAs: strings.TrimSpace(l.SameAs)})
+		out = append(out, kbwire.FoundLesson{Kind: kbwire.LessonKind(kind), Text: text, SameAs: strings.TrimSpace(l.SameAs)})
 		if len(out) == lessonsPerTask {
 			break
 		}
