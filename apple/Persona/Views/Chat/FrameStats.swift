@@ -36,6 +36,7 @@ final class FrameStats: NSObject {
         shownAtLastFrame = StreamCadence.shown
         textChanges = []
         LensCadence.frames = []
+        _ = StreamFadeTrace.take()
         cpuAtStart = Self.mainThreadCPU()
         let wake = CFRunLoopObserverCreateWithHandler(nil, CFRunLoopActivity.afterWaiting.rawValue, true, CFIndex.min) { _, _ in
             MainActor.assumeIsolated { FrameStats.shared.passStart = CACurrentMediaTime() }
@@ -97,6 +98,11 @@ final class FrameStats: NSObject {
         let lensGaps = zip(lens, lens.dropFirst()).map { $1.date.timeIntervalSince($0.date) * 1000 }
         let lensStepMax: Double = lensSteps.max() ?? 0
         let lensGapMax: Double = lensGaps.max() ?? 0
+        // A streamed reply's fade as drawn (#26420): the gaps between the frames it was drawn in, within a fade (under
+        // 250 ms; a longer gap is the time between two steps' fades), and the frames a second that makes.
+        let fade = StreamFadeTrace.take()
+        let fadeGaps = zip(fade, fade.dropFirst()).map { ($1 - $0) * 1000 }.filter { $0 < 250 }.sorted()
+        let fadeGapSum = fadeGaps.reduce(0, +)
         let result: [String: Any] = [
             "label": label,
             "frames": deltas.count,
@@ -125,6 +131,8 @@ final class FrameStats: NSObject {
             "text_changes": textChanges.count,
             "text_gap_p50_ms": q(gaps, 0.5), "text_gap_p95_ms": q(gaps, 0.95), "text_gap_max_ms": gapMax,
             "text_added_p50": q(added, 0.5), "text_added_p95": q(added, 0.95), "text_added_max": addedMax,
+            "fade_frames": fade.count, "fade_gap_p50_ms": q(fadeGaps, 0.5), "fade_gap_p95_ms": q(fadeGaps, 0.95),
+            "fade_fps": fadeGapSum > 0 ? Double(fadeGaps.count) * 1000 / fadeGapSum : 0,
             "lens_frames": lens.count, "lens_step_max_ms": lensStepMax, "lens_gap_max_ms": lensGapMax,
             "lens_steps_ms": lensSteps.map { ($0 * 10).rounded() / 10 }, "lens_gaps_ms": lensGaps.map { ($0 * 10).rounded() / 10 },
         ]
