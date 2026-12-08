@@ -75,7 +75,7 @@ func TestAssistantGateInvalidateBroadcastsAndIgnoresOldNodes(t *testing.T) {
 // policy, no error.
 func TestReadCommandGatePolicyMissingFile(t *testing.T) {
 	got, err := readCommandGatePolicy(filepath.Join(t.TempDir(), "manager.json"))
-	if err != nil || got != (proto.CommandGatePolicy{}) {
+	if err != nil || !got.IsZero() {
 		t.Fatalf("missing file: policy=%+v err=%v", got, err)
 	}
 }
@@ -95,7 +95,7 @@ func TestAssistantLarkInjectsPolicyAndForwardsToOtherMachine(t *testing.T) {
 		t.Fatal(err)
 	}
 	wantPolicy := proto.CommandGatePolicy{AllowLocalDownloadPaths: true}
-	if gotNoExt.Policy != wantPolicy {
+	if !gotNoExt.Policy.Equal(wantPolicy) {
 		t.Fatalf("s.ext == nil policy = %+v, want %+v", gotNoExt.Policy, wantPolicy)
 	}
 
@@ -113,7 +113,7 @@ func TestAssistantLarkInjectsPolicyAndForwardsToOtherMachine(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if primary.Policy != wantPolicy {
+	if !primary.Policy.Equal(wantPolicy) {
 		t.Fatalf("primary policy = %+v, want %+v", primary.Policy, wantPolicy)
 	}
 
@@ -240,4 +240,58 @@ func TestCommandGateReloadTriggersInvalidateAssistantLark(t *testing.T) {
 		t.Fatal("force reload should detect same-mtime same-size change")
 	}
 	waitInvalidate("force reload SIGHUP")
+}
+
+func TestCommandGateCustomRulesValidationFailClosedReload(t *testing.T) {
+	dir := t.TempDir()
+	cfgFile := filepath.Join(dir, "manager.json")
+	t0 := time.Now().Add(-10 * time.Second).Truncate(time.Second)
+	initial := `{"assistant":{"command_gate":{"rules":[{"name":"deny-force","prefix":["git","push","--force"],"action":"deny","reason":"No force push"}]}}}`
+	if err := os.WriteFile(cfgFile, []byte(initial), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_ = os.Chtimes(cfgFile, t0, t0)
+
+	dev := &notifyingGateDevices{
+		Devices: &fakeDevices{},
+		ids:     []string{"node-a"},
+		hit:     make(chan string, 8),
+	}
+	s := New(Options{Hub: &fakeHub{}, Devices: dev, RepositoryConfig: cfgFile})
+	ctx := context.Background()
+
+	got, err := s.assistantLark(ctx, "node-a")
+	if err != nil || len(got.Policy.Rules) != 1 || got.Policy.Rules[0].Name != "deny-force" {
+		t.Fatalf("initial rules = %+v err=%v", got.Policy, err)
+	}
+
+	// Broken config with empty-matcher allow rule must fail closed and keep the prior valid rule.
+	t1 := t0.Add(2 * time.Second)
+	invalid := `{"assistant":{"command_gate":{"rules":[{"action":"allow"}]}}}`
+	if err := os.WriteFile(cfgFile, []byte(invalid), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_ = os.Chtimes(cfgFile, t1, t1)
+	if s.commandGate.Sync(ctx, true) {
+		t.Fatal("invalid custom rules must not trigger invalidation broadcast")
+	}
+	got, err = s.assistantLark(ctx, "node-a")
+	if err != nil || len(got.Policy.Rules) != 1 || got.Policy.Rules[0].Name != "deny-force" {
+		t.Fatalf("after invalid rules: got=%+v err=%v, want preserved deny-force rule", got.Policy, err)
+	}
+
+	// Updating to valid new rules triggers invalidation and serves the updated policy.
+	t2 := t1.Add(2 * time.Second)
+	updated := `{"assistant":{"command_gate":{"full_access_auto_approve":true,"rules":[{"name":"confirm-kube","executable":"kubectl","action":"confirm"}]}}}`
+	if err := os.WriteFile(cfgFile, []byte(updated), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_ = os.Chtimes(cfgFile, t2, t2)
+	if !s.commandGate.Sync(ctx, true) {
+		t.Fatal("valid rules update should trigger invalidation broadcast")
+	}
+	got, err = s.assistantLark(ctx, "node-a")
+	if err != nil || !got.Policy.FullAccessAutoApprove || len(got.Policy.Rules) != 1 || got.Policy.Rules[0].Name != "confirm-kube" {
+		t.Fatalf("after valid update: got=%+v err=%v", got.Policy, err)
+	}
 }

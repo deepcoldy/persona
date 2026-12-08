@@ -132,6 +132,11 @@ func readOwnConfig(file string) (ownConfig, error) {
 				return c, err
 			}
 		}
+		if a.CommandGate != nil {
+			if err := a.CommandGate.Validate(); err != nil {
+				return c, fmt.Errorf("assistant.command_gate: %w", err)
+			}
+		}
 	}
 	return c, c.ProjectReview.validate()
 }
@@ -225,7 +230,7 @@ func readCommandGatePolicy(file string) (proto.CommandGatePolicy, error) {
 	if c.Assistant == nil || c.Assistant.CommandGate == nil {
 		return proto.CommandGatePolicy{}, nil
 	}
-	return *c.Assistant.CommandGate, nil
+	return c.Assistant.CommandGate.Clone(), nil
 }
 
 // positiveDays is m without its non-positive values (a source with 0 days keeps attachment_days); nil when none is

@@ -11,18 +11,55 @@ type LarkRule struct {
 	Action string         `json:"action"`
 }
 
+// CommandGateAction is the verdict of an operator-defined assistant.command_gate rule.
+type CommandGateAction string
+
+const (
+	CommandGateActionAllow   CommandGateAction = "allow"
+	CommandGateActionConfirm CommandGateAction = "confirm"
+	CommandGateActionDeny    CommandGateAction = "deny"
+)
+
+// Valid reports whether a is a supported CommandGateAction value.
+func (a CommandGateAction) Valid() bool {
+	switch a {
+	case CommandGateActionAllow, CommandGateActionConfirm, CommandGateActionDeny:
+		return true
+	default:
+		return false
+	}
+}
+
+// CommandGateRule is one operator-defined Bash command rule in manager.json assistant.command_gate.rules.
+// Rules are evaluated in order; the first matching rule wins. All specified match criteria within a rule
+// are AND-combined.
+type CommandGateRule struct {
+	Name       string            `json:"name,omitempty"`
+	Executable string            `json:"executable,omitempty"`
+	Prefix     []string          `json:"prefix,omitempty"`
+	PathGlob   string            `json:"path_glob,omitempty"`
+	Regex      string            `json:"regex,omitempty"`
+	Modes      []string          `json:"modes,omitempty"`
+	Action     CommandGateAction `json:"action"`
+	Reason     string            `json:"reason,omitempty"`
+}
+
 // CommandGatePolicy holds opt-in, file-only operator overrides for the assistant's Bash command gate.
-// Every flag defaults to false (strictest behavior). Hard redlines (outward writes, credential paths,
-// explicit deny/confirm rules, and Inbox mutation/outbound boundaries) are never relaxed, except that
-// FullAccessAutoApprove lets an owner's local Full access conversation through outward writes and confirm rules.
+// Every flag defaults to false and Rules defaults to empty (strictest behavior). Hard redlines (outward writes,
+// credential paths, explicit deny/confirm connector rules, and Inbox mutation/outbound boundaries) are never
+// relaxed by custom allow rules; FullAccessAutoApprove lets an owner's local Full access conversation through
+// outward writes and connector confirm rules, while explicit custom deny/confirm rules still take precedence.
 type CommandGatePolicy struct {
 	AllowLocalDownloadPaths     bool `json:"allow_local_download_paths,omitempty"`
 	RelaxNonGatedBypassScripts  bool `json:"relax_non_gated_bypass_scripts,omitempty"`
 	AllowInboxLocalReadOnlyBash bool `json:"allow_inbox_local_readonly_bash,omitempty"`
 	// FullAccessAutoApprove lets an owner's local Full access Assistant conversation run without any approval card
-	// (#25228): what would ask is let through instead. Deny rules, secret denials, Inbox limits and requests the gate
-	// cannot bind still refuse.
+	// (#25228): what would ask is let through instead. Deny rules, secret denials, Inbox limits, custom rules, and
+	// requests the gate cannot bind still apply.
 	FullAccessAutoApprove bool `json:"full_access_auto_approve,omitempty"`
+	// Rules are ordered operator-defined rules for local Bash commands in owner, local, non-space, non-remote,
+	// non-guest, non-Inbox Assistant conversations. Omitted on the wire when empty.
+	Rules []CommandGateRule `json:"rules,omitempty"`
 }
 
 // AssistantLark is what the assistant's machine needs to gate its skills' Feishu commands: the write gate's extra

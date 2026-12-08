@@ -29,7 +29,10 @@ func readTestPolicy(file string) (proto.CommandGatePolicy, error) {
 	if c.Assistant == nil || c.Assistant.CommandGate == nil {
 		return proto.CommandGatePolicy{}, nil
 	}
-	return *c.Assistant.CommandGate, nil
+	if err := c.Assistant.CommandGate.Validate(); err != nil {
+		return proto.CommandGatePolicy{}, err
+	}
+	return c.Assistant.CommandGate.Clone(), nil
 }
 
 func TestCommandGatePolicyWireOmitZero(t *testing.T) {
@@ -66,7 +69,7 @@ func TestCommandGatePolicyWireOmitZero(t *testing.T) {
 	if err := json.Unmarshal([]byte(`{"prefer":"cli"}`), &legacy); err != nil {
 		t.Fatal(err)
 	}
-	if legacy.Policy != (proto.CommandGatePolicy{}) {
+	if !legacy.Policy.IsZero() {
 		t.Fatalf("legacy decode policy = %+v, want zero", legacy.Policy)
 	}
 }
@@ -148,5 +151,63 @@ func TestReadCommandGatePolicyAndStatCache(t *testing.T) {
 	}
 	if p, dirty := cache.read(cfgFile, false, readTestPolicy, logf); p.AllowLocalDownloadPaths || !dirty {
 		t.Fatalf("deleted file should reset to zero and mark dirty: policy=%+v dirty=%v", p, dirty)
+	}
+}
+
+func TestReadCommandGateCustomRulesFailClosedAndReload(t *testing.T) {
+	dir := t.TempDir()
+	cfgFile := filepath.Join(dir, "manager.json")
+	t0 := time.Now().Add(-10 * time.Second).Truncate(time.Second)
+
+	validRules := `{"assistant":{"command_gate":{"rules":[{"name":"deny-force","prefix":["git","push","--force"],"action":"deny","reason":"Blocked force push"}]}}}`
+	if err := os.WriteFile(cfgFile, []byte(validRules), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_ = os.Chtimes(cfgFile, t0, t0)
+
+	var cache policyCache
+	var logs []string
+	logf := func(format string, args ...any) { logs = append(logs, format) }
+
+	p, dirty := cache.read(cfgFile, false, readTestPolicy, logf)
+	if dirty || len(p.Rules) != 1 || p.Rules[0].Action != proto.CommandGateActionDeny {
+		t.Fatalf("initial valid rules: policy=%+v dirty=%v", p, dirty)
+	}
+
+	// Mutating returned slice must not affect cached policy.
+	p.Rules[0].Action = proto.CommandGateActionAllow
+	p2, _ := cache.read(cfgFile, false, readTestPolicy, logf)
+	if p2.Rules[0].Action != proto.CommandGateActionDeny {
+		t.Fatalf("cached policy mutated through caller slice: %+v", p2)
+	}
+
+	// Invalid regex -> fail closed, keep previous valid rules, no broadcast.
+	t1 := t0.Add(2 * time.Second)
+	badRegex := `{"assistant":{"command_gate":{"rules":[{"regex":"[invalid(","action":"allow"}]}}}`
+	if err := os.WriteFile(cfgFile, []byte(badRegex), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_ = os.Chtimes(cfgFile, t1, t1)
+	p, dirty = cache.read(cfgFile, false, readTestPolicy, logf)
+	if dirty || len(p.Rules) != 1 || p.Rules[0].Name != "deny-force" {
+		t.Fatalf("invalid regex should keep previous valid rules: policy=%+v dirty=%v", p, dirty)
+	}
+	if len(logs) != 1 {
+		t.Fatalf("invalid regex log count = %d, want 1", len(logs))
+	}
+
+	// Update to valid confirm rule -> marks dirty and transitions.
+	t2 := t1.Add(2 * time.Second)
+	updatedRules := `{"assistant":{"command_gate":{"rules":[{"name":"confirm-kube","executable":"kubectl","action":"confirm"}]}}}`
+	if err := os.WriteFile(cfgFile, []byte(updatedRules), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_ = os.Chtimes(cfgFile, t2, t2)
+	p, dirty = cache.read(cfgFile, false, readTestPolicy, logf)
+	if !dirty || len(p.Rules) != 1 || p.Rules[0].Name != "confirm-kube" {
+		t.Fatalf("valid rule update: policy=%+v dirty=%v", p, dirty)
+	}
+	if !cache.takePendingBroadcast() {
+		t.Fatal("expected pending broadcast on rule change")
 	}
 }
