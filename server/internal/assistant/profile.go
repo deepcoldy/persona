@@ -125,7 +125,11 @@ type Settings struct {
 	IdleAutoCompactTokens  *int      `json:"idle_auto_compact_tokens,omitempty"`
 	// MainAutoCompactTokens: optional token threshold for post-turn auto-compaction of the main conversation
 	// (main_auto_compact.go); nil or 0 uses 75% of the effective compaction window.
-	MainAutoCompactTokens     *int  `json:"main_auto_compact_tokens,omitempty"`
+	MainAutoCompactTokens *int `json:"main_auto_compact_tokens,omitempty"`
+	// MainAutoCompactTurnEnd is opt-in (nil is off, preserving existing settle delay and relay queue behavior):
+	// when true alongside idle_auto_compact, an over-threshold main conversation compacts shortly after turn end
+	// and ahead of preemptible unattended supervision wakes.
+	MainAutoCompactTurnEnd    *bool `json:"main_auto_compact_turn_end,omitempty"`
 	IdleAutoRotate            *bool `json:"idle_auto_rotate,omitempty"`
 	IdleAutoRotateMinutes     *int  `json:"idle_auto_rotate_minutes,omitempty"`
 	IdleAutoRotateTurns       *int  `json:"idle_auto_rotate_turns,omitempty"`
@@ -464,6 +468,9 @@ type Settings struct {
 	// long is answered with "go on with your best judgment and state your assumption" (ask_timeout.go). Nil or 0 is
 	// off (the default): such a question waits as before.
 	QuestionTimeoutMinutes *int `json:"question_timeout_minutes,omitempty"`
+	// ParkWatchAutoApprove admits every non-forbidden command watch without an approval card while true. Nil is off.
+	// It never changes forbidden-command refusal and never writes the exact-command approval ledger.
+	ParkWatchAutoApprove *bool `json:"park_watch_auto_approve,omitempty"`
 	// BackgroundSupervisorKeepsContext: the background supervisor is one long conversation again from its next round,
 	// keeping each later round in context, as before #7315 (rounds already run from the first turn stay on their own
 	// branches). nil is off (the default): each round starts from its first turn with only that round's facts and tools
@@ -1246,6 +1253,7 @@ type assistantView struct {
 	IdleAutoCompactMinutes     int                `json:"idle_auto_compact_minutes"`
 	IdleAutoCompactTokens      int                `json:"idle_auto_compact_tokens"`
 	MainAutoCompactTokens      int                `json:"main_auto_compact_tokens"`
+	MainAutoCompactTurnEnd     bool               `json:"main_auto_compact_turn_end"`
 	IdleAutoRotate             bool               `json:"idle_auto_rotate"`
 	IdleAutoRotateMinutes      int                `json:"idle_auto_rotate_minutes"`
 	IdleAutoRotateTurns        int                `json:"idle_auto_rotate_turns"`
@@ -1379,6 +1387,8 @@ type assistantView struct {
 	StaleTodoOwnerAfterMinutes     int  `json:"stale_todo_owner_after_minutes"`
 	// QuestionTimeoutMinutes is in effect: 0 when off.
 	QuestionTimeoutMinutes int `json:"question_timeout_minutes"`
+	// ParkWatchAutoApprove is in effect (false by default), so older clients can show the switch.
+	ParkWatchAutoApprove bool `json:"park_watch_auto_approve"`
 	// AutoSupervisionMessages is in effect (true unless the mode is off), for clients that know only the switch.
 	AutoSupervisionMessages bool `json:"auto_supervision_messages"`
 	// AutoSupervisionMode is in effect: all, outcomes or off.
@@ -1434,8 +1444,8 @@ func (s *Service) viewWithSettingsAndTopics(ctx context.Context, v Settings, wit
 		HerdrTerminalGraceMinutes: herdrTerminalGraceMinutes(v),
 		RecordingTextDays:         recordingTextDaysOf(v), MinutesDays: kb.MinutesDaysFor(minutesDaysSetting(v), recordingTextDaysOf(v)),
 		IdleAutoCompact: idleAutoCompactOf(v), IdleAutoCompactMinutes: idleAutoCompactMinutesOf(v), IdleAutoCompactTokens: idleAutoCompactTokensOf(v),
-		MainAutoCompactTokens: mainAutoCompactTokensOf(v),
-		IdleAutoRotate:        rotation.enabled, IdleAutoRotateMinutes: rotation.minutes, IdleAutoRotateTurns: rotation.turns, IdleAutoRotateDays: rotation.days,
+		MainAutoCompactTokens: mainAutoCompactTokensOf(v), MainAutoCompactTurnEnd: mainAutoCompactTurnEndOf(v),
+		IdleAutoRotate: rotation.enabled, IdleAutoRotateMinutes: rotation.minutes, IdleAutoRotateTurns: rotation.turns, IdleAutoRotateDays: rotation.days,
 		AgyIdleAutoCompact: agyIdleAutoCompactOf(v), AgyIdleAutoCompactMinutes: agyIdleAutoCompactMinutesOf(v), AgyIdleAutoCompactTokens: agyIdleAutoCompactTokensOf(v),
 		CacheKeepalive: cacheKeepaliveOf(v).Enabled, CacheKeepaliveMinutes: cacheKeepaliveOf(v).IntervalMinutes, CacheKeepaliveMax: cacheKeepaliveOf(v).MaxRequests,
 		IdleReleaseMinutes: s.idleReleaseMinutes(ctx), MeetingAttendanceDefault: meetingAttendanceOf(v), KBTopics: quietOn(v.KBTopics),
@@ -1511,6 +1521,7 @@ func (s *Service) viewWithSettingsAndTopics(ctx context.Context, v Settings, wit
 		StaleTodoBriefAfterMinutes:     int(staleThresholds.Brief / time.Minute),
 		StaleTodoOwnerAfterMinutes:     int(staleThresholds.Owner / time.Minute),
 		QuestionTimeoutMinutes:         questionTimeoutMinutesOf(v),
+		ParkWatchAutoApprove:           parkWatchAutoApproveOn(v),
 		AutoSupervisionMessages:        autoSupervisionOf(v),
 		AutoSupervisionMode:            supervisionModeOf(v),
 		SupervisionTriage:              v.supervisionTriageOn(),
