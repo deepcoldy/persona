@@ -252,6 +252,30 @@ class AssistantTagGroupTests(unittest.TestCase):
             gp.partition_tag_listings(gp.ASSISTANT_PACKAGE, repeated, partitions=5)
 
 
+    def test_implicit_race_budget_grows_to_cover_every_nonempty_group(self):
+        listings = group_listings_from_counts([20] * 6)
+        # Simulate a race budget below the six tag groups. Today's assistant floor is higher, but an implicit budget
+        # must never make a tag group unrunnable: each tags build is a separate binary and --max-procs bounds runs.
+        with mock.patch.object(gp, "partition_count", return_value=4):
+            groups = gp.partition_tag_listings(gp.ASSISTANT_PACKAGE, listings, race=True)
+        self.assertEqual(len(groups), 6)
+        self.assertTrue(all(group.patterns for group in groups))
+        self.assertEqual(sum(len(group.patterns) for group in groups), 6)
+        self.assertTrue(all(len(pattern) <= gp.MAX_PATTERN for group in groups for pattern in group.patterns))
+        # Without the injected low budget the real race formula also covers every group.
+        real = gp.partition_tag_listings(gp.ASSISTANT_PACKAGE, listings, race=True, cpus=4)
+        self.assertEqual(len(real), 6)
+        self.assertTrue(all(group.patterns for group in real))
+
+    def test_explicit_race_and_non_race_budgets_still_fail_closed_below_group_count(self):
+        listings = group_listings_from_counts([20] * 6)
+        with self.assertRaisesRegex(ValueError, "smaller than its 6 non-empty tag groups"):
+            gp.partition_tag_listings(gp.ASSISTANT_PACKAGE, listings, partitions=4, race=True)
+        with mock.patch.object(gp, "partition_count", return_value=4):
+            with self.assertRaisesRegex(ValueError, "smaller than its 6 non-empty tag groups"):
+                gp.partition_tag_listings(gp.ASSISTANT_PACKAGE, listings, race=False)
+
+
 class PartitionedPackageTests(unittest.TestCase):
     def test_a_package_that_splits_itself_is_partitioned_and_still_has_its_own_split(self):
         # go_test_partitioned.py leaves these to their own TestMain under a <dir>/... argument: a package that lost its

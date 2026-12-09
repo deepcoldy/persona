@@ -234,6 +234,52 @@ class ServerShardCommandTests(unittest.TestCase):
         for command in run_calls:
             self.assertEqual(command[:len(prefix)], prefix)
 
+    def test_main_race_assistant_groups_expand_a_low_budget_and_run_with_max_procs(self):
+        db = "/tmp/db.json"
+        specs = server.go_partitions.assistant_tag_group_specs()
+        listed_labels = []
+        run_calls = []
+
+        def fake_capture(command, **kwargs):
+            if command[:2] == ["go", "list"]:
+                return "example/server/internal/assistant\n"
+            tags = command[command.index("-tags") + 1].split(",")
+            label = next(label for label, expected in specs if list(expected) == tags)
+            listed_labels.append(label)
+            extra = "" if label == "0" else f"TestGroup{label}\n"
+            return "TestBase\n" + extra + "ok  \texample/server/internal/assistant\t0.1s\n"
+
+        class FakeProcess:
+            def __init__(self, command, **kwargs):
+                run_calls.append(command)
+                self.stdout = io.StringIO("")
+                self.returncode = 0
+
+            def poll(self):
+                return self.returncode
+
+            def wait(self, timeout=None):
+                return self.returncode
+
+        output = io.StringIO()
+        with mock.patch.object(sys, "argv", ["server-shards.py", "managers", "--database-file", db,
+                                              "--race", "--max-procs", "2"]), \
+                mock.patch.dict(os.environ, {"GOFLAGS": ""}), \
+                mock.patch.object(server, "capture_grouped", side_effect=fake_capture), \
+                mock.patch.object(server.go_partitions, "partition_count", return_value=4), \
+                mock.patch.object(server.subprocess, "Popen", side_effect=FakeProcess), \
+                mock.patch.object(sys, "stdout", output):
+            self.assertEqual(server.main(), 0)
+        self.assertEqual(listed_labels, ["0", "1", "2", "3", "4", "5"])
+        self.assertEqual(len(run_calls), 6)
+        for command, (label, tags) in zip(run_calls, specs):
+            self.assertIn("-race", command)
+            self.assertEqual(command[-1], "./internal/assistant")
+            self.assertEqual(command[command.index("-tags") + 1].split(","), list(tags))
+            self.assertIn(f"TestGroup{label}" if label != "0" else "TestBase",
+                          command[command.index("-run") + 1])
+        self.assertIn("phase=run-tests event=start", output.getvalue())
+
     def test_main_warms_large_rest_lists_before_spawning_workers(self):
         db = "/tmp/db.json"
         rest_pkgs = [f"example/server/internal/pkg{i:02d}" for i in range(server.REST_BATCH_MIN)]

@@ -215,8 +215,10 @@ def partition_tag_listings(package, listings, *, partitions=None, race=False, cp
 
     partitions is the total process budget for the package (by default partition_count for the combined test count).
     Non-empty groups receive at least one partition and the remaining budget is distributed by largest remainder in
-    proportion to their effective test counts. The sum never exceeds the budget. select_name, when given, filters
-    every effective group after subtraction (for example a later tag-specific -run regex).
+    proportion to their effective test counts. An explicit budget and every non-race budget are hard limits that fail
+    closed; only an implicit race budget may grow to the group/argument-size minimum, because --max-procs controls
+    simultaneous processes. select_name, when given, filters every effective group after subtraction (for example a
+    later tag-specific -run regex).
     """
     if not listings:
         raise ValueError(f"{package}: no tag-group listings to partition")
@@ -252,7 +254,12 @@ def partition_tag_listings(package, listings, *, partitions=None, race=False, cp
         budget = partitions
     if not isinstance(budget, int) or budget <= 0:
         raise ValueError(f"{package}: invalid partition budget {budget!r}")
-    if budget < len(active):
+    # An explicit budget and every non-race budget are hard limits: failing closed tells the caller to adjust the
+    # group constant or the budget. An implicit -race budget is only a scaling target; different tag sets cannot be
+    # merged into one test binary, so it may grow to cover each non-empty group (run_commands' --max-procs still
+    # bounds simultaneous test processes).
+    strict_budget = partitions is not None or not race
+    if strict_budget and budget < len(active):
         raise ValueError(f"{package}: partition budget {budget} is smaller than its {len(active)} non-empty tag "
                          "groups; refusing to leave a group unrun")
     # A large group can need more than one partition merely to keep its -run argument under Linux's per-argument
@@ -262,9 +269,12 @@ def partition_tag_listings(package, listings, *, partitions=None, race=False, cp
         minimums[index] = _minimum_pattern_partitions(effective[index], package)
     required = sum(minimums)
     if budget < required:
-        raise ValueError(f"{package}: the tag groups need {required} partitions to keep every exact -run list "
-                         f"below {MAX_PATTERN} bytes, but the total budget is {budget}; adjust the group constant "
-                         "or the partition budget instead of weakening coverage")
+        if not strict_budget:
+            budget = required
+        else:
+            raise ValueError(f"{package}: the tag groups need {required} partitions to keep every exact -run list "
+                             f"below {MAX_PATTERN} bytes, but the total budget is {budget}; adjust the group constant "
+                             "or the partition budget instead of weakening coverage")
     # Do not allocate empty partitions when there are fewer tests than the normal budget.
     budget = min(budget, sum(counts))
     allocations = minimums[:]

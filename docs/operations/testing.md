@@ -547,8 +547,11 @@ run once and the exact `-run` sets are disjoint. `scripts/test/go_partitions.py`
 requires the configured groups to contain every cluster exactly once; a missing, extra or repeated cluster stops the
 shard with an error instead of silently falling back to a full-package compile. The total partition budget is
 divided among the non-empty groups in proportion to their effective test counts, after reserving the partitions
-needed to keep each exact `-run` list below the per-argument size limit, and never exceeds the previous assistant
-partition count at the same CPU count. Existing `-tags` values, including `persona_core_only` supplied
+needed to keep each exact `-run` list below the per-argument size limit. In a non-race run this total never exceeds
+the previous assistant partition count at the same CPU count. In `-race` mode an implicit budget below the number
+of non-empty groups is raised to that group and argument-size minimum because each tag group is a separate test
+binary; `--max-procs` still bounds concurrent test processes. An explicit partition budget and non-race runs remain
+fail-closed. Existing `-tags` values, including `persona_core_only` supplied
 through `GOFLAGS`, are merged with the group tags rather than replaced. Tagged test files must not declare
 `func init()` or `func TestMain()`; a Python static guard in `scripts/ci/test_shards.py` checks that as well.
 `TestAssistantShardRefs` (`server/internal/archguard/assistant_shard_refs_test.go`) still checks every file from
