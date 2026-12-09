@@ -169,6 +169,8 @@ struct CommentQuote: View {
             // The shared Full Text fold says it opens (3.10.1 `.full`; the owner chose this on 2026-12-09, #23900).
             if more || open {
                 DisclosureButton(kind: .full, open: open, identifier: "bubble.comment.fold", tint: ink.words, action: flip)
+                    // A control's words, not the message's (`readingShownWords` reads a message's lines).
+                    .transformPreference(Text.LayoutKey.self) { $0 = [] }
             }
         }
         .chatPinned(pinKey)

@@ -174,6 +174,9 @@ struct ReplyQuote: View {
                 DisclosureButton(kind: .full, open: state.open, identifier: "quote-fold") {
                     withAnimation(Theme.Motion.layout) { state.open.toggle() }
                 }
+                // Its words are a control's, not the reply's: what reads a message's lines (a lift's selection,
+                // `readingShownWords`) must not count them.
+                .transformPreference(Text.LayoutKey.self) { $0 = [] }
             }
         }
     }
