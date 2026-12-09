@@ -482,13 +482,12 @@ func (s *Service) resolveA2ALaunch(ctx context.Context, cfg assistantwire.A2ACon
 		return nil
 	}
 	ceiling, ceilingSource := s.callerCapabilityCeiling(ctx, caller.Machine, caller.Session)
-	reqPerm := strings.TrimSpace(launch.PermissionMode)
-	if reqPerm != "" {
-		mode, err := s.a2aLaunchPermissionMode(ctx, caller, reqPerm)
+	if launch.PermissionMode != "" {
+		mode, err := s.a2aLaunchPermissionMode(ctx, caller, launch.PermissionMode)
 		if err != nil {
 			return err
 		}
-		launch.PermissionMode, reqPerm = mode, mode
+		launch.PermissionMode = mode
 	}
 	callerSpace := ""
 	if row, ok := s.a2aSessionRow(ctx, caller); ok {

@@ -58,15 +58,15 @@ func Covers(ceiling, requested string) bool {
 	return c >= 0 && r >= 0 && r <= c
 }
 
-// PlanRuntimeSupported reports whether a runtime can provide the mandatory initial plan phase and submit
-// ExitPlanMode. Claude Code and Codex do; the prompt-only/no-mode work agents cannot, so capability=plan must refuse
-// before start there instead of silently becoming an ordinary writable launch.
+// PlanRuntimeSupported reports whether a runtime is proven to provide the mandatory initial plan phase and submit
+// ExitPlanMode. Unknown runtimes fail closed, as do the prompt-only/no-mode work agents, so capability=plan can never
+// silently become an ordinary writable start.
 func PlanRuntimeSupported(runtime string) bool {
 	switch strings.ToLower(strings.TrimSpace(runtime)) {
-	case "agy", "pi", "cursor", "traex", "omp":
-		return false
-	default:
+	case "claude", "codex", "opencode":
 		return true
+	default:
+		return false
 	}
 }
 
