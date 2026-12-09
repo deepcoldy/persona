@@ -39,6 +39,16 @@ type launchCustodyMeta struct {
 
 func (s *Service) startResolved(ctx context.Context, r assistantwire.ResolvedLaunchWire, params map[string]any, custody launchCustodyMeta) (proto.Session, error) {
 	s.models().ApplyResolvedToParams(ctx, r, params)
+	// Every entry, including A2A, records the mode a plan approval continues in. A workspace plan posture always has a
+	// concrete non-plan follow-up so approval cannot fall through to the runtime's bypass default.
+	if params["permission_mode"] == "plan" {
+		s.setPlanThen(ctx, string(r.Machine), params)
+		if r.Capability != "readonly" {
+			if _, set := params["plan_then"]; !set {
+				params["plan_then"] = "default"
+			}
+		}
+	}
 	mid, companion := string(r.Machine), r.Host == "companion"
 	var res struct {
 		Session proto.Session `json:"session"`

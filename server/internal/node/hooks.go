@@ -745,7 +745,15 @@ func (n *Node) handleHook(ctx context.Context, req sockRequest) (any, error) {
 		n.liveTurnHook(in) // a prompt or a Stop ends the live text of the turn before (livereply.go)
 	}
 	if n.peer == nil {
+		// A readonly dispatch still enforces locally when the hub link is down: the policy and the command parser are
+		// on this node, and failing open here would let a write execute without any card route.
+		if decision, blocked := n.dispatchReadonlyDecision(ctx, in); blocked {
+			return decision, nil
+		}
 		return nil, nil
+	}
+	if decision, blocked := n.dispatchReadonlyDecision(ctx, in); blocked {
+		return decision, nil
 	}
 	if req.ReportOnly {
 		n.rememberTranscript(in)

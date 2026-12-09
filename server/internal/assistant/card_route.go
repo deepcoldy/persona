@@ -73,9 +73,9 @@ func (s *Service) capabilityDecide(ctx context.Context, ix proto.Interaction) (p
 		allow := true
 		r = proto.Resolution{Allow: &allow}
 	case rule.Verdict == "deny" && ix.Kind == proto.IxPlan:
-		r = cardreceipt.PolicyDenyResolution(s.lang(ctx), cardreceipt.KindPlan, prompts.RenderReadonlyTaskPlanExit())
+		r = cardreceipt.PolicyDenyResolution(s.lang(ctx), cardreceipt.KindPlan, cardreceipt.ReadonlyPolicyText(s.lang(ctx), rule.Reason))
 	case rule.Verdict == "deny":
-		r = cardreceipt.PolicyDenyResolution(s.lang(ctx), cardreceipt.KindPermission, prompts.RenderReadonlyTaskPlanExit())
+		r = cardreceipt.PolicyDenyResolution(s.lang(ctx), cardreceipt.KindPermission, cardreceipt.ReadonlyPolicyText(s.lang(ctx), rule.Reason))
 	default:
 		return proto.Resolution{}, false, nil
 	}
@@ -102,21 +102,10 @@ func (s *Service) sessionLevel(ctx context.Context, ix proto.Interaction) (strin
 }
 
 func (s *Service) directSessionLevel(ctx context.Context, ix proto.Interaction) (string, error) {
-	if todo, ok := s.taskOf(ctx, ix.MachineID, ix.SessionID); ok {
-		plans, err := s.conversationPlans(ctx, todo.Origin)
-		if err != nil {
-			return "", err
-		}
-		for _, plan := range plans {
-			if plan.State != planStarted {
-				continue
-			}
-			for _, task := range plan.Tasks {
-				if task.TodoID == todo.ID && task.Readonly {
-					return capabilityadapt.Level(true, "").Level, nil
-				}
-			}
-		}
+	if readonly, err := s.startedPlanReadonly(ctx, ix.MachineID, ix.SessionID); err != nil {
+		return "", err
+	} else if readonly {
+		return capabilityadapt.Level(true, "").Level, nil
 	}
 	machine := s.canonical(ix.MachineID)
 	if !s.dispatchedAgent(ctx, machine, ix.SessionID) {

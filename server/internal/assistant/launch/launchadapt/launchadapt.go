@@ -74,9 +74,14 @@ func (f *Facts) AddRuntimeFor(cap proto.RuntimeCapability, effectiveHost string,
 	case "codex":
 		fast = launch.FastSpeedUltrafast()
 	}
-	ro := launch.ReadonlyEnforced()
-	if rt.Wire() == "agy" || proto.IsWorkAgentType(rt.Wire()) {
-		ro = launch.ReadonlyPromptOnly()
+	// Only Claude Code (the pre-execution hook in node/dispatch_readonly.go) and Codex (its kernel/read-only
+	// sandbox) are treated as enforcing a dispatch readonly ceiling before a tool executes. Every other runtime starts
+	// as prompt-only until it advertises a stronger mechanism; FailClosedReadonly dispatch entries therefore refuse it
+	// instead of silently relying on the first prompt. Unknown runtimes fail closed too.
+	ro := launch.ReadonlyPromptOnly()
+	switch rt.Wire() {
+	case "claude", "codex":
+		ro = launch.ReadonlyEnforced()
 	}
 	effortVia := toEffortWire(cap.EffortVia)
 	effortPolicy := launch.EffortPolicyRefuseExplicit()

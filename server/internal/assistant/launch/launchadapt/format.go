@@ -253,6 +253,11 @@ func FormatFailureWithContext(f launch.Fail, c assistantwire.LaunchFailureContex
 		return nil
 	}
 	err, d := FormatFailureForModel(f, c.Lang, c.RawModel), InspectFailure(f)
+	if d.Code == assistantwire.LaunchFailCapabilityExceeded && c.CallerCeilingSource != "" {
+		if source := CeilingSourceText(c.Lang, c.CallerCeilingSource); source != "" {
+			err = fmt.Errorf("%w %s", err, i18n.T(i18n.Lang(c.Lang), "assistant-execution.refusal_caller_ceiling_source", i18n.Args{"source": source}))
+		}
+	}
 	switch {
 	case d.Code == assistantwire.LaunchFailRuntimeUnavailable && d.BlockReason == "readonly_unsupported":
 		ro := formatReadonlyFailure(d, c)
@@ -266,6 +271,30 @@ func FormatFailureWithContext(f launch.Fail, c assistantwire.LaunchFailureContex
 		return &rpc.Error{Code: proto.CodeLauncherOutOfScope, Message: err.Error()}
 	}
 	return err
+}
+
+// CeilingSourceText names where a caller's dispatch ceiling came from, in the caller's language. Unknown sources
+// return empty rather than inventing an authority.
+func CeilingSourceText(langCode, source string) string {
+	lang := i18n.Lang(langCode)
+	switch source {
+	case "custody":
+		return i18n.T(lang, "assistant-execution.ceiling_source_custody", nil)
+	case "task_plan":
+		return i18n.T(lang, "assistant-execution.ceiling_source_task_plan", nil)
+	case "source_permission":
+		return i18n.T(lang, "assistant-execution.ceiling_source_source_permission", nil)
+	case "legacy_dispatch":
+		return i18n.T(lang, "assistant-execution.ceiling_source_legacy_dispatch", nil)
+	case "session_mode":
+		return i18n.T(lang, "assistant-execution.ceiling_source_session_mode", nil)
+	case "assistant_default":
+		return i18n.T(lang, "assistant-execution.ceiling_source_assistant_default", nil)
+	case "unverified":
+		return i18n.T(lang, "assistant-execution.ceiling_source_unverified", nil)
+	default:
+		return ""
+	}
 }
 
 // FormatSwapNote renders a localized launcher swap notice (desktop default, missing default, or pre-formatted text).
@@ -304,9 +333,15 @@ func formatReadonlyFailure(d assistantwire.LaunchFailureDetail, c assistantwire.
 			}
 		}
 	}
-	launchers := strings.Join(alts, ", ")
 	launcher := cmp.Or(strings.TrimSpace(c.Asked), d.Runtime)
-	msg := i18n.T(i18n.Lang(c.Lang), "assistant-tasks.readonly_launcher_unsupported", i18n.Args{
+	key := "assistant-tasks.readonly_launcher_unsupported_dispatch"
+	if c.EntryPoint == "task_plan" {
+		key = "assistant-tasks.readonly_launcher_unsupported"
+	}
+	slices.Sort(alts)
+	alts = slices.Compact(alts)
+	launchers := strings.Join(alts, ", ")
+	msg := i18n.T(i18n.Lang(c.Lang), key, i18n.Args{
 		"machine": cmp.Or(string(d.Machine), "—"), "launcher": launcher,
 		"agent": cmp.Or(c.AgentLabel, d.Runtime), "launchers": cmp.Or(launchers, "—"),
 	})

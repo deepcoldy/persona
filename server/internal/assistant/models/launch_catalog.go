@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/nwverse/persona/server/internal/apierr"
+	"github.com/nwverse/persona/server/internal/assistant/dispatchcap"
 	"github.com/nwverse/persona/server/internal/assistant/launch"
 	"github.com/nwverse/persona/server/internal/assistant/launch/launchadapt"
 	"github.com/nwverse/persona/server/internal/assistantwire"
@@ -133,7 +134,33 @@ func FormatLaunchFailure(f launch.Fail, lang i18n.Lang, reqArgs ...string) error
 	return formatLaunchFailure(f, lang, asked, rawModel, nil)
 }
 
-func formatLaunchFailure(f launch.Fail, lang i18n.Lang, asked, rawModel string, decl *ExecDecl) error {
+// planCapableLauncherNames lists this computer's Claude Code and Codex launchers in a stable order for the
+// plan-unsupported refusal. Desktop/app-only entries are excluded because their plan phase is not controllable here.
+func planCapableLauncherNames(list []proto.Launcher) string {
+	var names []string
+	for _, l := range list {
+		agent := cmp.Or(l.Agent, "claude")
+		if (agent != "claude" && agent != "codex") || l.Source == "claude_desktop" || l.Source == "codex_app" {
+			continue
+		}
+		names = append(names, l.Name)
+	}
+	slices.Sort(names)
+	names = slices.Compact(names)
+	if len(names) > 6 {
+		names = names[:6]
+	}
+	return cmp.Or(strings.Join(names, ", "), "—")
+}
+
+func formatLaunchFailure(f launch.Fail, lang i18n.Lang, asked, rawModel string, decl *ExecDecl, hints ...string) error {
+	ceilingSource, entryPoint := "", ""
+	if len(hints) > 0 {
+		ceilingSource = hints[0]
+	}
+	if len(hints) > 1 {
+		entryPoint = hints[1]
+	}
 	d := launchadapt.InspectFailure(f)
 	var launchers []string
 	if decl != nil && d.BlockReason == "readonly_unsupported" && d.Runtime == "codex" {
@@ -149,6 +176,7 @@ func formatLaunchFailure(f launch.Fail, lang i18n.Lang, asked, rawModel string, 
 	}
 	err := launchadapt.FormatFailureWithContext(f, assistantwire.LaunchFailureContext{
 		Lang: string(lang), Asked: asked, RawModel: rawModel, AgentLabel: KindName(d.Runtime), ReadonlyLaunchers: launchers,
+		CallerCeilingSource: ceilingSource, EntryPoint: entryPoint,
 	})
 	if d.Code == assistantwire.LaunchFailMachineUnavailable && d.BlockReason == "offline" {
 		return fmt.Errorf("%w: %s", apierr.ErrOffline, err.Error())
@@ -181,11 +209,13 @@ type LaunchResolveReq struct {
 	Space         string
 	SpaceDefaults *assistantwire.LaunchDefaultsInput
 	Caller        assistantwire.LaunchCallerInput
-	Keep          *TierKeep
-	TaskDispatch  bool `json:"-"`
-	Lang          i18n.Lang
-	Target        *assistantwire.Device
-	OutAgent      *StartAgent
+	// EntryPoint names the dispatch tool for entry-specific refusal wording ("a2a_send", "agent_start", "task_plan").
+	EntryPoint   string
+	Keep         *TierKeep
+	TaskDispatch bool `json:"-"`
+	Lang         i18n.Lang
+	Target       *assistantwire.Device
+	OutAgent     *StartAgent
 
 	SkipModelDefaults, IgnorePresetPermission, AllowUnlistedMachine, AllowUnlistedExplicitLauncher, AllowManagedAgyReadonly, RequireLauncher, LauncherDefaultEffort, SkipPresenceCheck bool
 	// FailClosedReadonly is the unified capability-closure gate for dispatch entries: a readonly intent on a
@@ -681,7 +711,17 @@ func (c *Component) ResolveLaunch(ctx context.Context, req LaunchResolveReq) (as
 		Draft: draftIn, Facts: snap, SwapNotes: swapNotes, PresetPerm: presetPerm,
 	}))
 	if rf != nil {
-		return assistantwire.ResolvedLaunchWire{}, pick, formatLaunchFailure(rf, lang, draftIn.Launcher, draftIn.Model, &d)
+		return assistantwire.ResolvedLaunchWire{}, pick, formatLaunchFailure(rf, lang, draftIn.Launcher, draftIn.Model, &d, caller.CeilingSource, req.EntryPoint)
+	}
+	if dispatchcap.IsPlanCapability(draftIn.Capability) && !dispatchcap.PlanRuntimeSupported(wire.Runtime) {
+		launchers := planCapableLauncherNames(list)
+		return assistantwire.ResolvedLaunchWire{}, pick, &assistantwire.LaunchRefusalError{
+			Code: assistantwire.LaunchFailRuntimeUnavailable,
+			Message: i18n.T(lang, "assistant-tasks.plan_launcher_unsupported", i18n.Args{
+				"launcher": cmp.Or(wire.LegacyLauncher, wire.Runtime), "machine": targetName,
+				"agent": KindName(wire.Runtime), "launchers": launchers,
+			}),
+		}
 	}
 	if !personStart(ctx) && !shellChannel && wire.Runtime == "agy" && wire.Host == "" {
 		name := cmp.Or(wire.LegacyLauncher, wire.Runtime)

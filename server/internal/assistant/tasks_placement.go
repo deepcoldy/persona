@@ -174,8 +174,9 @@ func (s *Service) fitTaskLauncher(ctx context.Context, t *PlanTask, m Device, ow
 	}
 	var agent models.StartAgent
 	resolved, _, err := s.models().ResolveLaunch(ctx, models.LaunchResolveReq{
-		Draft:   assistantwire.LaunchDraftInput{Machine: m.ID, Pool: t.Pool, Workdir: cmp.Or(t.Cwd, str("cwd")), Host: cmp.Or(t.Host, str("host")), Preset: cmp.Or(own.Tier, t.Tier), Runtime: t.Runtime, Channel: t.Channel, Launcher: own.Launcher, Model: own.Model, Effort: own.Effort, Speed: own.Speed, Capability: t.Capability, LegacyPermissionMode: own.Permission, ReadonlyWork: t.Readonly, Todo: t.TodoID},
-		DraftFn: launchadapt.DraftFromTaskPlan, Target: &m, OutAgent: &agent, SpaceDefaults: defs, TaskDispatch: true,
+		Draft:      assistantwire.LaunchDraftInput{Machine: m.ID, Pool: t.Pool, Workdir: cmp.Or(t.Cwd, str("cwd")), Host: cmp.Or(t.Host, str("host")), Preset: cmp.Or(own.Tier, t.Tier), Runtime: t.Runtime, Channel: t.Channel, Launcher: own.Launcher, Model: own.Model, Effort: own.Effort, Speed: own.Speed, Capability: t.Capability, LegacyPermissionMode: own.Permission, ReadonlyWork: t.Readonly, Todo: t.TodoID},
+		EntryPoint: "task_plan",
+		DraftFn:    launchadapt.DraftFromTaskPlan, Target: &m, OutAgent: &agent, SpaceDefaults: defs, TaskDispatch: true,
 		SkipModelDefaults: defs != nil || t.LauncherDefaultModel, RequireLauncher: t.Pool != "" || params["require_launcher"] == true,
 		FailClosedReadonly: true, Caller: assistantwire.LaunchCallerInput{Ceiling: "full", Outbound: "allowed"},
 	})
@@ -869,6 +870,9 @@ func (s *Service) startTaskAgent(ctx context.Context, t *PlanTask, retry bool) (
 	}
 	if modes {
 		mode := t.Permission
+		if dispatchcap.IsPlanCapability(t.Capability) {
+			mode = "plan" // capability=plan forces the initial plan phase; it is not the legacy readonly-plan branch.
+		}
 		if mode == "" { // a plan saved before task_plan settled it, or a task started another way (tasks_permission.go)
 			if fit.AllowAll() {
 				mode = "bypassPermissions"
@@ -1410,8 +1414,9 @@ func (s *Service) resolvePlanTask(ctx context.Context, t *PlanTask, draftFn func
 	}
 	var agent models.StartAgent
 	req := models.LaunchResolveReq{
-		Draft:   assistantwire.LaunchDraftInput{Machine: t.Machine, Pool: t.Pool, Workdir: t.Cwd, Host: t.Host, Preset: t.Tier, Runtime: t.Runtime, Channel: t.Channel, Launcher: launcher, Model: model, Effort: t.Effort, Speed: t.Speed, Capability: t.Capability, LegacyPermissionMode: perm, ReadonlyWork: t.Readonly, Todo: t.TodoID},
-		DraftFn: draftFn, Space: space, Keep: keep, TaskDispatch: true, Target: tgt, SkipModelDefaults: t.LauncherDefaultModel,
+		Draft:      assistantwire.LaunchDraftInput{Machine: t.Machine, Pool: t.Pool, Workdir: t.Cwd, Host: t.Host, Preset: t.Tier, Runtime: t.Runtime, Channel: t.Channel, Launcher: launcher, Model: model, Effort: t.Effort, Speed: t.Speed, Capability: t.Capability, LegacyPermissionMode: perm, ReadonlyWork: t.Readonly, Todo: t.TodoID},
+		EntryPoint: "task_plan",
+		DraftFn:    draftFn, Space: space, Keep: keep, TaskDispatch: true, Target: tgt, SkipModelDefaults: t.LauncherDefaultModel,
 		RequireLauncher: t.Pool != "", OutAgent: &agent,
 		FailClosedReadonly: true, Caller: assistantwire.LaunchCallerInput{Ceiling: "full", Outbound: "allowed"},
 	}

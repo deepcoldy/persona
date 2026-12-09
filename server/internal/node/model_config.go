@@ -52,6 +52,9 @@ type modelExecution struct {
 	// PlanThen: the permission mode a start in plan mode goes on in once its plan is approved (planthen.go); never
 	// part of a fingerprint.
 	PlanThen string `json:"-"`
+	// EnforceReadonly carries the hub-resolved readonly capability, not the legacy permission mode. It is recorded on
+	// the session so the PreToolUse hook can refuse writes before execution even when the CLI runs in bypass mode.
+	EnforceReadonly bool `json:"-"`
 	// Runtime preserves an external request's raw value for admission only. Ordinary conversations always use the CLI.
 	Runtime string `json:"-"`
 	// StartupContext belongs to the current external send only and is cleared before recording a process model.

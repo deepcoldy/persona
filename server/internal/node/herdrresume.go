@@ -75,6 +75,9 @@ type claudeLaunch = agentLaunch
 // claudeCommandLine is the command that starts Claude for spec with args (--session-id / --resume …, mode flags),
 // quoting with q.
 func (n *Node) claudeCommandLine(spec claudeLaunch, args string, q func(string) string) string {
+	if spec.Mode == "plan" {
+		spec.Settings = n.projectPlansSettings(spec.Settings)
+	}
 	if runtime.GOOS == "windows" {
 		q = powerShellQuote
 	}

@@ -15,6 +15,7 @@ import (
 	"github.com/nwverse/persona/server/internal/agentprompt"
 	"github.com/nwverse/persona/server/internal/apierr"
 	"github.com/nwverse/persona/server/internal/assistant/agentwait"
+	"github.com/nwverse/persona/server/internal/assistant/capability/capabilityadapt"
 	"github.com/nwverse/persona/server/internal/assistant/dispatchcap"
 	"github.com/nwverse/persona/server/internal/assistant/launch/launchadapt"
 	"github.com/nwverse/persona/server/internal/assistant/models"
@@ -442,7 +443,7 @@ func (s *Service) taskPlanFrom(ctx context.Context, machine, sessionID string, a
 							t.Resolved = nil
 						}
 					}
-					if t.Permission == "plan" {
+					if dispatchcap.ReadonlyIntent(t.Readonly, t.Permission, t.Capability) {
 						t.Readonly = true
 					}
 					if t.Permission != "" || t.Readonly {
@@ -1183,18 +1184,56 @@ const (
 	planCapFull      = 2
 )
 
-// planCallerCapabilityCeiling returns the caller's attested or session capability ceiling: readonly (0),
-// workspace (1), or full (2). When neither a live SourcePermission proof nor a session permission mode is present,
-// the caller is treated as unrestricted (preserving existing manager-internal behavior).
-func (s *Service) planCallerCapabilityCeiling(ctx context.Context, machine, sessionID string) int {
+// startedPlanReadonly reports whether session is the agent of a started plan task marked readonly. It is the legacy
+// authority for records written before Custody carried the resolved launch snapshot.
+func (s *Service) startedPlanReadonly(ctx context.Context, machine, sessionID string) (bool, error) {
+	todo, ok := s.taskOf(ctx, machine, sessionID)
+	if !ok {
+		return false, nil
+	}
+	plans, err := s.conversationPlans(ctx, todo.Origin)
+	if err != nil {
+		return false, err
+	}
+	for _, plan := range plans {
+		if plan.State != planStarted {
+			continue
+		}
+		for _, task := range plan.Tasks {
+			if task.TodoID == todo.ID && task.Readonly {
+				return true, nil
+			}
+		}
+	}
+	return false, nil
+}
+
+// callerCapabilityCeiling is the one authority every dispatch entry uses for what a caller may delegate. A dispatched
+// agent's own Custody resolved-launch capability wins; a legacy started-plan readonly task remains readonly. For a
+// conversation without a dispatch record, live node-attested source permission and then the actual session mode are
+// the evidence. Known owner/space conversations with no readable mode keep the manager-internal full default; an
+// unknown unverified caller fails closed to readonly. The second return value names that source for refusal copy.
+func (s *Service) callerCapabilityCeiling(ctx context.Context, machine, sessionID string) (string, string) {
+	if sessionID == "" {
+		return "full", "assistant_default"
+	}
+	machine = s.canonical(machine)
+	if resolved, ok := s.resolvedLaunchFor(ctx, machine, sessionID); ok {
+		if level := capabilityadapt.ResolvedLevel(resolved.Capability, resolved.LegacyMode).Level; level != "" {
+			return level, "custody"
+		}
+	}
+	if readonly, err := s.startedPlanReadonly(ctx, machine, sessionID); err != nil {
+		return "readonly", "unverified"
+	} else if readonly {
+		return "readonly", "task_plan"
+	}
 	if proof := devicewire.SourcePermissionFrom(ctx); proof.Valid() && proof.Session == sessionID {
 		switch proof.Class {
 		case "bypass":
-			return planCapFull
+			return "full", "source_permission"
 		case "prompting":
-			return planCapWorkspace
-		default:
-			return planCapReadonly
+			return "workspace", "source_permission"
 		}
 	}
 	home := machine
@@ -1206,18 +1245,41 @@ func (s *Service) planCallerCapabilityCeiling(ctx context.Context, machine, sess
 		if !ok && !s.isMain(ctx, sessionID) {
 			c, ok = s.session(ctx, home, sessionID)
 		}
-		if ok && c.PermissionMode != "" {
-			switch c.PermissionMode {
-			case "bypassPermissions":
-				return planCapFull
-			case "default", "acceptEdits", "auto":
-				return planCapWorkspace
-			case "plan":
-				return planCapReadonly
+		if ok {
+			// An old dispatched record with no resolved snapshot used plan as its readonly mode. An owner/space
+			// conversation in plan mode has the Y3 workspace ceiling and may submit its plan for approval.
+			if c.PermissionMode == "plan" && s.dispatchedAgent(ctx, home, sessionID) {
+				return "readonly", "legacy_dispatch"
+			}
+			if level := capabilityadapt.Level(false, c.PermissionMode).Level; level != "" {
+				return level, "session_mode"
 			}
 		}
 	}
-	return planCapFull
+	if s.isMain(ctx, sessionID) || s.isLeader(ctx, sessionID) || s.isBackground(ctx, sessionID) {
+		return "full", "assistant_default"
+	}
+	if space, _ := s.selfSpace(ctx, sessionID); space != "" {
+		return "full", "assistant_default"
+	}
+	if s.listedAssistant(machine, sessionID) {
+		return "full", "assistant_default"
+	}
+	return "readonly", "unverified"
+}
+
+// planCallerCapabilityCeiling maps the unified caller ceiling to the numeric scale used by plan coverage:
+// readonly (0), workspace (1), full (2).
+func (s *Service) planCallerCapabilityCeiling(ctx context.Context, machine, sessionID string) int {
+	level, _ := s.callerCapabilityCeiling(ctx, machine, sessionID)
+	switch level {
+	case "full":
+		return planCapFull
+	case "workspace":
+		return planCapWorkspace
+	default:
+		return planCapReadonly
+	}
 }
 
 // planCapabilityCovers says whether the caller's attested or session capability level covers every task in tasks:
@@ -1231,12 +1293,10 @@ func (s *Service) planCapabilityCovers(ctx context.Context, machine, sessionID s
 		}
 		need := planCapWorkspace
 		switch {
-		case t.Readonly && (t.CallerPermission == nil || *t.CallerPermission != "bypassPermissions"):
+		case dispatchcap.ReadonlyIntent(t.Readonly, t.Permission, t.Capability) && (t.CallerPermission == nil || *t.CallerPermission != "bypassPermissions"):
 			need = planCapReadonly
 		case t.Permission == "bypassPermissions":
 			need = planCapFull
-		case t.Permission == "plan":
-			need = planCapReadonly
 		}
 		if need > ceiling {
 			return false

@@ -63,6 +63,16 @@ func ResolveDraft(
 	draftFn func(assistantwire.LaunchDraftInput) outcome.Of[launch.LaunchDraft, launch.Fail],
 	in assistantwire.LaunchResolveInput,
 ) (out outcome.Of[assistantwire.ResolvedLaunchWire, launch.Fail]) {
+	// capability=plan is a workspace ceiling with a mandatory initial plan phase. Normalize it before drafting so the
+	// capability ladder keeps three levels while the legacy permission projection still starts in plan mode. The
+	// post-plan authority is workspace unless the caller named a lower planThen (none is named here).
+	if strings.EqualFold(strings.TrimSpace(in.Draft.Capability), "plan") {
+		in.Draft.Capability = "workspace"
+		in.Draft.LegacyPermissionMode = "plan"
+		if strings.TrimSpace(in.Draft.PlanThen) == "" {
+			in.Draft.PlanThen = "workspace"
+		}
+	}
 	facts, ff := outcome.Unpack(BuildLaunchFacts(in.Facts))
 	if ff != nil {
 		return out.Err(ff)
