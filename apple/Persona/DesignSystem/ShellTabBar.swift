@@ -2,7 +2,7 @@ import SwiftUI
 
 /// The phone's tab bar in the Tab Bar layout (#24480, `NavigationLayout.tabs`): the places flat along the foot, Assistant,
 /// Agents, Messages when it is on, then More, each its symbol only, the chosen one in the text color and the others in
-/// the quiet one, with no capsule and no box round the chosen one (docs/apple/ios.md "Tab Bar layout"). The chosen
+/// the quiet one, with no capsule and no box round the chosen one, the whole bar on one floating glass surface (#26754) (docs/apple/ios.md "Tab Bar layout"). The chosen
 /// Assistant shows the persona's face, as the iPhone Duo's tab bar does. Counts rest at the symbol's top trailing corner
 /// (`TabBarCount`): the Agents that need the user and Persona's own; More shows a dot while a page under it waits on the
 /// user (`ShellTabBar.moreWaits`).
@@ -54,10 +54,15 @@ struct ShellTabBar: View {
             }
             if items.contains(.more) { button(.more) }
         }
-        .padding(.horizontal, Theme.Space.l)
+        .padding(.horizontal, Theme.Space.s)
         // The bar's own height and no more: it is drawn on the shell, whose foot already stands clear of the home
         // indicator, so asking for that room again left the symbols a whole indicator's height too high (12-07).
         .frame(height: Theme.Shell.tabBarHeight)
+        // One floating surface round the whole bar, the composer's glass (#26754): Liquid Glass in the glass styles,
+        // the style's own panel in the others, and the system's solid glass with Reduce Transparency. Only the bar
+        // floats; the chosen item still has no capsule or box of its own (#24480), only its tint.
+        .surface(in: .capsule)
+        .padding(.horizontal, Theme.Space.l)
         .frame(maxWidth: .infinity)
         .background(alignment: .top) {
             // The page fades in under the bar, so a row scrolled behind it never meets the symbols (it has no bar of
