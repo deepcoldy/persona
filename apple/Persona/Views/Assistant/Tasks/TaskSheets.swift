@@ -206,6 +206,7 @@ extension TaskDetailSheet {
             ChatView(key: key, style: .dev).id(key)
                 .environment(\.splitDetail, SplitDetail(isFirstPage: true))
                 .environment(\.hostedChat, host)
+                .modifier(ShellBarPage())
         } else {
             ChatView(key: key, style: .dev).id(key)
                 .environment(\.hostedChat, host)

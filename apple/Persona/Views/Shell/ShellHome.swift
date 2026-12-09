@@ -487,7 +487,9 @@ struct ShellDestinations: ViewModifier {
                 .navigationDestination(for: AssistantProfileRoute.self) { routed($0.destination) }
                 .modifier(InboxDestinations(accounts: accounts.accounts, inboxChat: routeChat, openFeishu: { path.append($0) }))
                 .modifier(AgentRoutes(path: $path, on: agentRoutes, chat: routeChat, openFeishu: { path.append($0) }))
-                .navigationDestination(for: InboxChatRoute.self) { r in routed(ChatView(key: r.key, itemManager: r.manager).id(r.key)) }
+                .navigationDestination(for: InboxChatRoute.self) { r in
+                    routed(ChatView(key: r.key, itemManager: r.manager).id(r.key).modifier(ShellBarPage()))
+                }
                 .environment(\.feishuOpen) { path.append($0) }
                 .environment(\.pushInboxChat, routeChat)
                 .environment(\.shellInboxAccounts, accounts)
@@ -542,7 +544,8 @@ struct ShellDestinations: ViewModifier {
                             .modifier(InboxDestinationEnvironment(chat: chat, openFeishu: openFeishu))
                     }
                     .navigationDestination(for: SessionKey.self) { key in
-                        ChatView(key: key).id(key).modifier(InboxDestinationEnvironment(chat: chat, openFeishu: openFeishu))
+                        ChatView(key: key).id(key).modifier(ShellBarPage())
+                            .modifier(InboxDestinationEnvironment(chat: chat, openFeishu: openFeishu))
                     }
             } else {
                 content

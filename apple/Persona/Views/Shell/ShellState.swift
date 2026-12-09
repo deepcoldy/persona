@@ -105,9 +105,16 @@ import SwiftUI
     }
     /// How deep the More tab's own stack is: 0 at its cards, where the tab bar shows (#24480).
     var moreDepth = 0
-    /// How many of the Agents stack's chats are on screen (`AgentChatInFront`): more than none while an Agent's chat
-    /// is the page in front of it, over which the Tab Bar layout draws its bar (#26673).
-    var agentChatsShown = 0
+    /// How many pages with a composer pushed onto each place's stack are on screen, by place (`ShellBarPage`): more
+    /// than none while one is the page in front of that place, over which the Tab Bar layout draws its bar (#26673,
+    /// #26932). Counted, not a flag: a chat pushed over another can appear before the one under it has gone, and a page
+    /// pushed over the chat makes it go.
+    private(set) var barPagesShown: [Int: Int] = [:]
+
+    func barPageAppeared(on place: Int) { barPagesShown[place, default: 0] += 1 }
+    func barPageGone(from place: Int) {
+        if let n = barPagesShown[place], n > 0 { barPagesShown[place] = n - 1 }
+    }
     /// The More tab is in front (the Tab Bar layout's last place): its cards, or a page opened from them.
     var moreShown = false
     /// What the drawer or the home page asked the Assistant page to show; `serial` makes the same request count twice.

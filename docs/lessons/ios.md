@@ -3596,6 +3596,17 @@ room. Two ways to give that room both failed, and the test that was meant to cat
   composer" check never ran while the bar stood over it. Hold a control by its own id (`shell-composer-field`), and
   assert the geometry (`XCTAssertGreaterThanOrEqual(bar.frame.minY, input.frame.maxY - 1)`), not just that both exist.
 
+## A bar's room kept by one container is a band under every page that has no bar (2026-12-09, #26932)
+
+The Tab Bar layout took the bar's room out of the whole strip's height (#24480) and kept it through every push so the
+composer would not jump (#25538). That is right for the pages the bar is drawn over and wrong for every other one: a
+chat pushed over the Persona conversation, and every page without a composer, stood over a bare band of the bar's height
+plus the home indicator's. Room shared by a container belongs to whatever is drawn over it; when only some of the pages
+in that container get the bar, the room has to be the pages' own. Each of those pages keeps it as a bottom safe-area
+inset inside its own stack, from its first layout (`ShellBarRoot`, `ShellBarPage`), so nothing still changes height
+during a push. Seen only on the paths nobody had photographed: list every route that pushes a page (here
+`openInPage`, `pushInboxChat`, the drawer's direction rows, the `.mail` route) before deciding where a bar shows.
+
 ## The Swift token ratchet is not covered by the Apple guards (2026-12-07, #25087)
 
 `PersonaTests/TokenRatchetTests.literalDesignValuesOnlyGoDown` counts literal design values per file

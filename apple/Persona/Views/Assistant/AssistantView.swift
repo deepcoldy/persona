@@ -413,7 +413,8 @@ struct AssistantView: View {
         }
         .navigationDestination(for: HubLinkSheet.self) { $0.destination.environment(\.detailPushed, true) }
         .navigationDestination(isPresented: $showHealth) { healthPage }
-        .navigationDestination(item: $openedSpace) { spacePage($0) }
+        // A space's home holds a composer: the bar over it, as over a chat (#26932); the new space form has none.
+        .navigationDestination(item: $openedSpace) { page in spacePage(page).modifier(ShellBarPage(on: page != .new)) }
         .modifier(ShellDestinations(path: $path, enabled: placesByValue && !embedded, inboxChat: inboxChatPush))
         .modifier(ClassicDestinations(path: $path, enabled: shell == nil && !padPlaces && !embedded))
         #if os(iOS)
@@ -470,7 +471,8 @@ struct AssistantView: View {
 
     private var stack: some View {
         NavigationStack(path: $path) {
-            routed
+            // The conversation keeps the Tab Bar layout's room for the bar under itself (#26932).
+            routed.modifier(ShellBarRoot())
         }
         .environment(\.pushInboxChat, inboxChatPush)
     }

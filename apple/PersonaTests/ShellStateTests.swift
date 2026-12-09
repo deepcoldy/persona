@@ -424,6 +424,22 @@ struct ShellStripOrderTests {
         #expect(shell.moreSlot == 2, "More moves back next to Agents")
     }
 
+    /// The pages with a composer on screen are counted per place (#26932): a chat pushed over the Persona conversation
+    /// says nothing about the Agents stack, a chat pushed over another one keeps the count up while both are briefly on
+    /// screen, and a page that goes more often than it came never takes a count below none.
+    @Test func composerPagesAreCountedPerPlace() {
+        let shell = ShellState()
+        shell.barPageAppeared(on: 0)
+        #expect(shell.barPagesShown[0] == 1)
+        #expect((shell.barPagesShown[1] ?? 0) == 0, "a chat over the conversation counted on Agents")
+        shell.barPageAppeared(on: 0) // a side chat pushed over it, before the one under it has gone
+        shell.barPageGone(from: 0)
+        #expect(shell.barPagesShown[0] == 1, "the chat in front stopped counting when the one under it went")
+        shell.barPageGone(from: 0)
+        shell.barPageGone(from: 0)
+        #expect(shell.barPagesShown[0] == 0, "the count went below none")
+    }
+
     /// A slide the bar asks for is animated, so the strip stands beside its target one turn of the main queue before
     /// it settles there (`ShellPager.slide`). FIFO behind that turn, rather than a timing sleep.
     private func nextMainQueueTurn() async {

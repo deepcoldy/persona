@@ -652,7 +652,9 @@ private struct LarkConversationsPage: View {
             }
             .navigationDestination(for: LarkConversation.self) { LarkChatView(conversation: $0, messageComposer: true) }
             .navigationDestination(for: PersonalAgentSession.self) { PersonalAgentSessionView(session: $0).id($0.id) }
-            .navigationDestination(for: SessionKey.self) { key in ChatView(key: key).id(key) }
+            .navigationDestination(for: SessionKey.self) { key in ChatView(key: key).id(key).modifier(ShellBarPage()) }
+            // The Messages place's list keeps the Tab Bar layout's room for the bar under itself (#26932).
+            .modifier(ShellBarRoot())
         }
         .onChange(of: store.accountID) { _, _ in path = NavigationPath(); pins = LarkPinnedInteraction() }
         .onChange(of: query) { _, _ in

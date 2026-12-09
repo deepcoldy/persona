@@ -168,6 +168,7 @@ struct SideSessionPage: View {
             ChatView(key: side, style: .dev, sidePage: true).id(side)
                 .environment(\.splitDetail, SplitDetail(isFirstPage: true))
                 .environment(\.hostedChat, host)
+                .modifier(ShellBarPage())
         } else {
             ChatView(key: side, style: .dev, sidePage: true).id(side)
                 .environment(\.hostedChat, host)

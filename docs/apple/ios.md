@@ -1155,21 +1155,28 @@ Merged as before, and the folded Duo keeps the side rail it was given (#4231).
   owner. It is a bar of fixed items (`DESIGN_SYSTEM.md` 6.2): the default text size at every size, each name shown
   large on a long press, one container VoiceOver reads as a tab bar. The page fades out under it, so a row scrolled
   behind never meets the symbols.
-- **Its room**: the bar is drawn on the shell, whose foot is the screen's, and the strip's pages stand `tabBarHeight`
-  shorter so the composer, the lists and More's search end above it. The room comes out of the frame the strip gives
-  each page, and it is taken and given back **outside any animation** (`ShellView.room`): a page hangs its composer in
-  a bottom safe-area inset of its own, inside its own stack, which neither an inset nor padding on the strip reaches,
-  and a height that changes while something moves lays the page's content out for the height it is heading to — which
-  is what left a bare band at the foot for the length of every push (#25140). The bar does not ask for the home
-  indicator a second time (`docs/lessons/ios.md` "Room for a bar drawn on the window").
-- **Where it shows**: each place's own root, and an Agent's chat pushed over the Agents list (#26673), never while the
-  keyboard is up, so the composer keeps its room. Over the chat (the owner's pick on 2026-12-08 of two drafts: the bar
-  on every pushed page, or there only) Agents is the chosen place; choosing Agents again goes back to the list, and
-  Assistant goes to the Persona conversation, leaving the chat where it was for Agents to bring back. The composer
-  stands above the bar in the room the pages keep through a push (#25538), so nothing moves as the chat comes in; the
-  chat tells the shell it is on screen (`AgentChatInFront`, counted, since one chat can come before the one under it
-  has gone). Any other page pushed over a place (an Inbox item, a to-do) has its own way back and no bar: their feet
-  often hold a bar of their own. Every card of More opens
+- **Its room**: the bar is drawn on the shell, whose foot is the screen's, and the pages it is drawn over keep its room
+  under themselves (#26932): each place's root (the Persona conversation, the Agents list, the Messages list) and a
+  page with a composer pushed onto a place (`ShellBarRoot`, `ShellBarPage`, `apple/Persona/Views/Shell/ShellBarRoom.swift`),
+  so the composer, the lists and More's search end above it. Each keeps it as a bottom safe-area inset of its own,
+  inside its stack, where it hangs its composer too (an inset or padding around the strip never reaches it), with the
+  page's color under it down through the home indicator. A page keeps that room from its first layout and only the
+  keyboard changes it (`ShellView.room`): a height that changes while something moves lays the page's content out for
+  the height it is heading to, which is what left a bare band at the foot for the length of every push (#25140,
+  #25538). More and the pins keep the bar through their whole stack, so they give it its room out of their own height.
+  Until #26932 the whole strip stood `tabBarHeight` shorter for every page, and each pushed page without the bar stood
+  over a bare band. The bar does not ask for the home indicator a second time (`docs/lessons/ios.md` "Room for a bar
+  drawn on the window").
+- **Where it shows**: each place's own root, and a page with a composer pushed onto a place, never while the keyboard
+  is up, so the composer keeps its room. That is a chat wherever it was pushed from — an Agent's chat from the Agents
+  list (#26673), one over the Persona conversation (an Agent under a direction in the drawer, a card, a Brief, a
+  to-do's or a knowledge entry's Agent), a side or task chat — and a space's home (#26932). The place it was pushed
+  onto is the chosen one: Agents over a chat from the Agents list, Assistant over one from the conversation. Choosing
+  that place again goes back to its root (the list, the conversation); choosing another place leaves the page where
+  it was, for its place to bring back. The page tells the shell it is on screen (`ShellBarPage`, counted per place,
+  since one chat can come before the one under it has gone). Any other page pushed over a place (an Inbox item, a
+  to-do, a direction's page) has its own way back and no bar, and reaches the screen's foot: their feet often hold a
+  bar of their own. Messages' Feishu chats are pages of that kind. Every card of More opens
   inside More's own stack and keeps the bar, **Health** included since #24916 (`ShellRoute.health`, `HealthPlacePage`);
   it was the one exception while its home was only the Assistant page's (`AssistantView.healthPage`). Tapping a place
   switches to it, and so does a drag across the middle of the page: the places lie side by side on the strip in the

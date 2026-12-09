@@ -27,6 +27,7 @@ extension View {
     func pushedAgentChat(_ key: Binding<SessionKey?>) -> some View {
         navigationDestination(item: key) { k in
             ChatView(key: k).id(k)
+                .modifier(ShellBarPage())
                 .transformEnvironment(\.splitDetail) { $0?.isFirstPage = false }
                 // A value pushed from here would appear under this view-based page.
                 .environment(\.taskDetailByValue, false)

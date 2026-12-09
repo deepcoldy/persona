@@ -451,7 +451,8 @@ struct ChatsView: View {
                         destinations: AgentsDestinations(path: pushing, unifiedPath: unified == nil ? nil : pushing),
                         columnColor: unified == nil ? nil : UnifiedSidebar.columnColor,
                         rootsSwap: rootsMode, selection: rootsMode ? unified.map { AnyHashable($0.root) } : nil) {
-            listColumn
+            // The Agents list keeps the Tab Bar layout's room for the bar under itself (#26932).
+            listColumn.modifier(ShellBarRoot())
         } empty: {
             if rootsMode, let unified, unified.part == .agents {
                 // The Agents tab (#8603): the Agent picked in the list (or a space, a computer…) is the root, replaced
@@ -5934,19 +5935,6 @@ struct MachineSectionHeader: View {
     }
 }
 
-/// An Agent's chat on the Agents stack tells the shell while it is on screen (#26673): the Tab Bar layout draws its bar
-/// over an Agent's chat at the top of that stack, and over no other pushed page. Counted, not a flag: a chat pushed over
-/// another can appear before the one under it has gone, and a page pushed over the chat makes it go.
-private struct AgentChatInFront: ViewModifier {
-    @Environment(\.shell) private var shell
-
-    func body(content: Content) -> some View {
-        content
-            .onAppear { shell?.agentChatsShown += 1 }
-            .onDisappear { if let shell, shell.agentChatsShown > 0 { shell.agentChatsShown -= 1 } }
-    }
-}
-
 /// The pages the Agents list opens, in either layout (`SplitNavigation`).
 private struct AgentsDestinations: ViewModifier {
     @Binding var path: NavigationPath
@@ -5969,7 +5957,7 @@ private struct AgentsDestinations: ViewModifier {
     private func agents(_ content: Content) -> some View {
         content
             .navigationDestination(for: SessionKey.self) { key in
-                ChatView(key: key).id(key).splitDetailPage(ownsBack: true).modifier(AgentChatInFront())
+                ChatView(key: key).id(key).splitDetailPage(ownsBack: true).modifier(ShellBarPage())
             }
             .navigationDestination(for: SpaceRoute.self) { r in SpaceView(spaceKey: r.id).splitDetailPage() }
             .navigationDestination(for: MachineRoute.self) { r in MachineSpacesView(ref: r.ref).splitDetailPage() }
