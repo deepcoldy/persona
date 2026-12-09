@@ -16,9 +16,9 @@ Pitfalls, odd behavior, and the tradeoffs made at the time (originally in `CLAUD
   Always validate terminal parser changes by replaying recorded real frames and comparing line by line with `herdr pane read` (`TerminalWrapTests`).
 - When a custom view receives keyboard input directly (`UITextInput`), keep `hasText` true, or the keyboard automatically switches to uppercase for an empty document. Pinyin uses marked text.
   Selecting a candidate may call `insertText`, or `setMarkedText` + `unmarkText`; treat both as commits (`TerminalInput.swift`).
-- The terminal stream's frame-rate limit is the Agent's own redraw cadence, not our link. Claude Code 2.1.312 redraws about every 110 ms while streaming (mostly the spinner line),
-  with body text appearing in several large full-screen updates. herdr observe can emit a frame every 16 ms; node / hub forward unchanged, merging only frames within 30 ms (`termMinGap`).
-  See section 10 of `docs/integrations/terminal.md` for measurements by segment.
+- Measure the Agent's redraw cadence separately from transport pacing. Claude Code 2.1.312 redraws about every
+  110 ms while streaming, while classic herdr observe can emit a frame every 16 ms. See section 10 of
+  `docs/integrations/terminal.md` for measurements and the current pacing targets.
 - Phone terminal takeover uses `herdr terminal session control <pane> --cols --rows` (a pipe, not a PTY; shares the slot with `terminal attach`):
   herdr puts the pane back to its own size when stdin closes or the process is killed (including -9) **only while a herdr client is attached** (the computer's herdr window, a web Full view).
   With none attached, herdr leaves the pane at the controller's size, and `pane.layout` then reports herdr's headless default (120 × 40), not what the pane's programs see.
@@ -36,8 +36,10 @@ Pitfalls, odd behavior, and the tradeoffs made at the time (originally in `CLAUD
   build 21 replaced the view with a spinner, so tapping "Terminal" when already connected to the hub spun forever. UI tests opening it directly with `-openPane terminal` first fetched the screen over HTTP and missed this
   (`TerminalTypingTests/testOpeningTheTerminalWhenConnectedDrivesIt` enters the session first, connects, then taps "Terminal").
 - Open herdr's observe stream at the pane's actual size (smaller `--cols/--rows` crops the top-left, not reflows); reopen after a pane resize. `terminal attach` changes the pane size and occupies the only slot; do not use it (`docs/integrations/terminal.md`).
-- node shares one synchronous writer for frames and replies to hub (`rpc.Peer.write` holds a lock while writing stdout). A slow link can block writes; the blocked code must not hold other locks or block reads from herdr.
-  On slow links, merge "frames arriving while a write is in progress", not just "frames arriving within 30 ms" (section 17 of `docs/integrations/terminal.md`).
+- A terminal write can stall on the node's link. Merge the frames that arrive during the stall and keep the gate
+  lock free during writes. Request a redraw before the waiting buffer fills. If output still outruns the writer,
+  pause the host reader at the backlog limit so the queued VT bytes stay in order. See section 17 of
+  `docs/integrations/terminal.md`.
 - If a session has a real host pane but reports `has no terminal`, check `isAssistantSession` first, not just WebSocket or Herdr versions.
   The working directory `~/.persona/assistant` and transcript directory are only fallback clues for a headless assistant; users can also restore terminal sessions in those directories.
   A nonempty `PaneID` in the current host snapshot should take precedence over directory inference, but a headless assistant process explicitly owned by node still takes priority (so a stale pane does not override ownership).
@@ -69,6 +71,13 @@ Pitfalls, odd behavior, and the tradeoffs made at the time (originally in `CLAUD
 - herdr 0.9.5 has `pane.focus {pane_id}` over the socket, but CLI `herdr pane focus` has only `--direction`; focus by ID must use the socket. Old documentation claiming "herdr cannot focus by pane ID" applies only to older versions.
 - Share the full client for a computer: routing between sessions unmounts and remounts the page, so one client per page closes and reopens it every time (also losing the `xterm` screen). Keep the shared feed briefly after the last page unmounts (`LINGER_MS` in `full-registry.ts`) for the next page to take over. Also delay releasing the client when yielding (`YIELD_MS`), or it is released and reconnects between "unmount old page → mount new page".
 - To move xterm to another container, `appendChild` its `term.element` into the new container, then `fit` + `refresh`. Reattach size, drop, and paste listeners to the new container; do not call `term.open` twice. Hidden (`inert`) pages must not claim the feed: mount-time `unseen` has not been computed yet, so check `closest("[inert]")` directly.
+- WebGL addon disposal removes its canvas, but Chromium can retain the context until collection. Explicitly release it
+  when the terminal hibernates, moves or closes. When a retained tab loses `inert`, its computed visibility can stay
+  hidden for two animation frames with no intersection change. Recheck the style after it settles. During DPR
+  emulation, Chromium can also report CSS pixel dimensions
+  for the device-pixel box. Xterm 0.19 can then shrink the canvas while retaining its larger viewport, leaving a
+  blank screen even though atlas uploads continue. Compare actual terminal pixels at DPR above one and keep the
+  canvas backing size aligned with the viewport when the reported device box is wrong.
 - Terminal streams (observe, the phone's control) outlive the `terminal.watch` reply, so they hang off the hub connection's ctx (`rpc.ConnContext`), never `context.Background()` (#5331, fixed in #5351).
   A resident node serves each connection with a new `Node`: on `Background` the old one kept observing forever, and its control kept the attach slot, so the reconnected node got `attach_busy` until the lease ran out.
   To test what one connection leaves behind, serve it under a pprof label and count the goroutines carrying it (`goroutinesOf` in `terminal_conn_test.go`), plus the fake herdr's pids and slot file.
