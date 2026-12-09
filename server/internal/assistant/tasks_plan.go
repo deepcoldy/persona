@@ -1214,7 +1214,7 @@ func (s *Service) callerCapabilityCeiling(ctx context.Context, machine, sessionI
 			c, ok = s.session(ctx, home, sessionID)
 		}
 		if ok {
-			if c.PermissionMode == "plan" && s.dispatchedAgent(ctx, home, sessionID) {
+			if c.PermissionMode == "plan" && !c.Assistant && s.dispatchedAgent(ctx, home, sessionID) {
 				return "readonly", "legacy_dispatch"
 			}
 			if level := capabilityadapt.Level(false, c.PermissionMode).Level; level != "" {
