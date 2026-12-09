@@ -39,6 +39,40 @@ func TestCeilingCoversAndSources(t *testing.T) {
 	}
 }
 
+func TestWorkspacePlanThenNeverEscalatesToBypass(t *testing.T) {
+	for _, tc := range []struct{ in, want string }{
+		{"bypassPermissions", "default"}, {"plan", "default"}, {"workspace", "default"}, {"", "default"},
+		{"default", "default"}, {"acceptEdits", "acceptEdits"}, {"auto", "auto"},
+	} {
+		if got := WorkspacePlanThen(tc.in); got != tc.want {
+			t.Fatalf("WorkspacePlanThen(%q) = %q, want %q", tc.in, got, tc.want)
+		}
+	}
+}
+
+func TestTrustedSessionCeiling(t *testing.T) {
+	for _, tc := range []struct {
+		trusted bool
+		mode    string
+		level   string
+		source  string
+	}{
+		{true, "", "full", "assistant_default"},
+		{true, "plan", "readonly", "session_mode"},
+		{true, "default", "workspace", "session_mode"},
+		{true, "acceptEdits", "workspace", "session_mode"},
+		{true, "auto", "workspace", "session_mode"},
+		{true, "bypassPermissions", "full", "session_mode"},
+		{false, "bypassPermissions", "readonly", "unverified"},
+		{false, "", "readonly", "unverified"},
+	} {
+		level, source := TrustedSessionCeiling(tc.trusted, tc.mode)
+		if level != tc.level || source != tc.source {
+			t.Fatalf("TrustedSessionCeiling(%v,%q) = %q/%q, want %q/%q", tc.trusted, tc.mode, level, source, tc.level, tc.source)
+		}
+	}
+}
+
 func TestPlanEchoAndRuntimeSupport(t *testing.T) {
 	if got := Echo("workspace", "plan"); got != " [capability=plan, permission_mode=plan]" {
 		t.Fatalf("plan echo = %q", got)

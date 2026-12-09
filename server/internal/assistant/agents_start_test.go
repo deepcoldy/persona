@@ -105,7 +105,6 @@ func TestGoldenTabName(t *testing.T) {
 	}
 }
 
-// agents.start_params: what a new Agent runs on is Model Settings › Agents (with what the app picked over it), its tab gets
 // a local placeholder without asking the model; a resume keeps what it runs on; a refusal is the app's to see.
 func TestAgentStartParams(t *testing.T) {
 	f := newFakeHub()
@@ -131,8 +130,6 @@ func TestAgentStartParams(t *testing.T) {
 		t.Fatalf("resume: %v (tab names asked %d)", p, len(f.tabAsked))
 	}
 	setModel(t, s, "agent.new", ModelBinding{Provider: "launcher.other-l"})
-	// A configuration that cannot run: Agents on a direct API connection that speaks Responses (a Messages one starts
-	// Claude on its gateway, #2455).
 	s2 := newTestService(t, newFakeHub())
 	if err := s2.models().PutSetting(ctx, models.LaunchersManagedKey, []models.StoredLauncher{{ManagedLauncher: proto.ManagedLauncher{Name: "direct", Kind: "api",
 		API: "responses", BaseURL: "https://api.example.com", Model: "m"}}}); err != nil {
@@ -145,7 +142,6 @@ func TestAgentStartParams(t *testing.T) {
 		t.Fatalf("not the app's to see: %v", err)
 	}
 
-	// agents.resume_params: Model Settings › Agents' launcher and model only; none when it cannot say.
 	p, _ = s.AgentResumeParams(ctx, AgentResumeParams{MachineID: "box", SessionID: "gone-1", Params: map[string]any{}})
 	if p["launcher"] != "other-l" || p["text"] != nil {
 		t.Fatalf("resume params: %v", p)
@@ -209,7 +205,6 @@ func TestAgentStartParamsKeepsPinWhenLauncherDefaultChanges(t *testing.T) {
 	check(map[string]any{"launcher": "cx", "model": pin}, pin, pin)
 	binding.Model = pin
 	setModel(t, s, "agent.new", binding)
-	// The model agent.new names is explicit for the start (models_apply.go), so a gateway node keeps it.
 	check(nil, pin, pin)
 	launcher.Model = "gpt-6.2-astra"
 	putLaunchers(t, s, launcher)
@@ -339,6 +334,11 @@ func TestSetPlanThen(t *testing.T) {
 	s.setPlanThen(ctx, "box", own)
 	if own["plan_then"] != "acceptEdits" {
 		t.Fatalf("a start's own plan_then was replaced: %v", own["plan_then"])
+	}
+	clamped := map[string]any{"permission_mode": "plan", "plan_then": "bypassPermissions"}
+	s.setPlanThen(ctx, "box", clamped, "plan")
+	if clamped["plan_then"] != "default" {
+		t.Fatalf("capability=plan escalated after approval: %v", clamped)
 	}
 	for _, mode := range []string{"", "default", "bypassPermissions"} {
 		p := map[string]any{"permission_mode": mode}

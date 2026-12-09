@@ -58,17 +58,15 @@ func BuildLaunchFacts(snap assistantwire.LaunchFactsSnapshot) outcome.Of[launch.
 }
 
 // normalizePlanDraft translates the explicit capability=plan request into the canonical workspace level plus the
-// initial legacy plan mode and a workspace post-plan authority. It deliberately does not run for a bare
-// permission_mode=plan, which keeps its historical readonly meaning.
+// initial legacy plan mode. The post-approval node mode is chosen from legal permission modes at start time; the
+// capability ladder word "workspace" is not a node mode and must not be placed in PlanThen. Bare
+// permission_mode=plan keeps its historical readonly meaning.
 func normalizePlanDraft(in *assistantwire.LaunchDraftInput) {
 	if !strings.EqualFold(strings.TrimSpace(in.Capability), "plan") {
 		return
 	}
 	in.Capability = "workspace"
 	in.LegacyPermissionMode = "plan"
-	if strings.TrimSpace(in.PlanThen) == "" {
-		in.PlanThen = "workspace"
-	}
 }
 
 // ResolveDraft runs BuildLaunchFacts -> draftFn -> launch.Resolve -> WireResolved,

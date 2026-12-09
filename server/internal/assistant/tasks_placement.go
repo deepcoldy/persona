@@ -960,7 +960,10 @@ func (s *Service) startTaskAgent(ctx context.Context, t *PlanTask, retry bool) (
 		expectID = newStartSessionID()
 		params["session_id"] = expectID
 	}
-	s.setPlanThen(ctx, m.ID, params)
+	s.setPlanThen(ctx, m.ID, params, t.Capability)
+	if t.Readonly {
+		params["enforce_readonly"] = true
+	}
 	deferredImages, _ := params["images"].([]proto.Image)
 	deferredText := deferredTaskPrompt(prompt, params)
 	companionTarget := t.inPane == "" && !t.backendWorkspace() && params["host"] == proto.HostAgy

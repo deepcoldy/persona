@@ -70,6 +70,39 @@ func PlanRuntimeSupported(runtime string) bool {
 	}
 }
 
+// WorkspacePlanThen clamps the mode a plan-phase session continues in after approval to a workspace-level
+// permission mode. bypassPermissions/full, plan itself and unknown values fall back to default rather than
+// escalating a capability=plan launch beyond its workspace ceiling.
+func WorkspacePlanThen(then string) string {
+	switch strings.TrimSpace(then) {
+	case "default", "acceptEdits", "auto":
+		return strings.TrimSpace(then)
+	default:
+		return "default"
+	}
+}
+
+// TrustedSessionCeiling resolves a trusted owner-side Assistant conversation's current permission mode. Plan stays
+// readonly for legacy callers; an unset mode on a trusted conversation keeps the manager-internal full default.
+// Untrusted work agents never inherit authority from a cached session row and fail closed.
+func TrustedSessionCeiling(trusted bool, mode string) (level, source string) {
+	if !trusted {
+		return "readonly", "unverified"
+	}
+	switch strings.TrimSpace(mode) {
+	case "":
+		return "full", "assistant_default"
+	case "bypassPermissions":
+		return "full", "session_mode"
+	case "default", "acceptEdits", "auto":
+		return "workspace", "session_mode"
+	case "plan":
+		return "readonly", "session_mode"
+	default:
+		return "readonly", "unverified"
+	}
+}
+
 // DisplayCapability renders the capability a receipt should name. A workspace launch that starts in plan mode is the
 // explicit plan posture to the caller, even though its canonical authority remains workspace. A readonly launch keeps
 // "readonly" (and usually also reports permission_mode=plan).

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -30,10 +31,20 @@ func TestDispatchReadonlyPreToolExecutionGuard(t *testing.T) {
 	check("Write", "", true)
 	check("Edit", "", true)
 	check("PowerShell", "Get-ChildItem", true)
+	check("ExitPlanMode", "", true)
 	check("Read", "", false)
 
 	n.state.update(sid, func(v *sessionState) bool { v.DispatchReadonly = false; return true })
 	check("Bash", "echo x > /work/repo/out.txt", false)
+
+	settings := hookSettingsForOS("linux", "/usr/bin/persona", false)
+	raw, err := json.Marshal(settings)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(raw), `"matcher":"PowerShell|Write|Edit|MultiEdit|NotebookEdit|ExitPlanMode"`) {
+		t.Fatalf("mutating-tool matcher does not include ExitPlanMode: %s", raw)
+	}
 }
 
 func TestProjectPlansSettingsMergesWithoutTouchingUserFile(t *testing.T) {
@@ -68,5 +79,16 @@ func TestPrepareProjectPlansDirectoryIgnoresPlanFiles(t *testing.T) {
 	raw, err := os.ReadFile(filepath.Join(cwd, ".persona", "plans", ".gitignore"))
 	if err != nil || string(raw) != "*\n" {
 		t.Fatalf("plans .gitignore = %q, %v", raw, err)
+	}
+}
+
+func TestCapabilityPlanThenIsANodePermissionMode(t *testing.T) {
+	for _, mode := range []string{"default", "acceptEdits", "auto"} {
+		if got := planThenOf("plan", mode); got != mode {
+			t.Fatalf("planThenOf(plan,%q) = %q", mode, got)
+		}
+	}
+	if got := planThenOf("plan", "workspace"); got != "" {
+		t.Fatalf("workspace ladder word must not become a node mode: %q", got)
 	}
 }

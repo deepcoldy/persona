@@ -9,7 +9,7 @@ import (
 func TestNormalizePlanDraft(t *testing.T) {
 	in := assistantwire.LaunchDraftInput{Capability: " plan "}
 	normalizePlanDraft(&in)
-	if in.Capability != "workspace" || in.LegacyPermissionMode != "plan" || in.PlanThen != "workspace" {
+	if in.Capability != "workspace" || in.LegacyPermissionMode != "plan" || in.PlanThen != "" {
 		t.Fatalf("plan capability normalized to %+v", in)
 	}
 

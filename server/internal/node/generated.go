@@ -66,7 +66,7 @@ func hookSettingsForOS(goos, bin, dir string, assistant bool) map[string]any {
 	pre := []any{
 		blocking("AskUserQuestion"),
 		blocking("Bash"),
-		blocking("PowerShell|Write|Edit|MultiEdit|NotebookEdit"),
+		blocking("PowerShell|Write|Edit|MultiEdit|NotebookEdit|ExitPlanMode"),
 	}
 
 	if goos == "darwin" {

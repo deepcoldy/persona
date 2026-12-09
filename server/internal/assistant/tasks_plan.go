@@ -881,19 +881,16 @@ func (s *Service) pendingPlanForRelease(ctx context.Context, release *TaskPlan) 
 	}
 	return pending
 }
-
 func failedAutomaticRelease(plan *TaskPlan) bool {
 	return plan.State == planStarted && len(plan.Tasks) > 0 && !slices.ContainsFunc(plan.Tasks, func(t PlanTask) bool {
 		return !t.automaticStartFailed || t.TodoID != "" || t.Skipped || t.CoveredBy != nil
 	})
 }
-
 func canReusePendingCard(t PlanTask) bool {
 	return t.Brief != nil && t.Brief.Request != nil && t.Brief.Request.Conversation != "" && t.Brief.Request.MessageID != "" &&
 		t.TodoID == "" && t.ReuseTodo == "" && t.Continues == "" && t.Parent == "" && t.InboxItem == "" && t.Schedule == "" &&
 		t.OwnerStep == "" && t.RequestGate == "" && len(t.MemoryTopic) == 0 && (t.ConfirmOutbound == nil || !*t.ConfirmOutbound)
 }
-
 func samePendingWork(pending, release PlanTask) bool {
 	retry := pending.automaticStartFailed
 	if !canReusePendingCard(pending) ||
@@ -1010,7 +1007,6 @@ func applyPlanEdit(t *PlanTask, e PlanTask) {
 		t.AgyMode = models.CopyString(e.AgyMode)
 	}
 }
-
 func agyRestrictionLabel(origin string, guest bool) string {
 	if guest {
 		return "guest"
@@ -1020,7 +1016,6 @@ func agyRestrictionLabel(origin string, guest bool) string {
 	}
 	return "restricted"
 }
-
 func (s *Service) writePlanStartErr(w http.ResponseWriter, r *http.Request, err error) {
 	var multi *planOverlapConflictsError
 	if errors.As(err, &multi) && len(multi.conflicts) > 0 {
@@ -1127,7 +1122,7 @@ func (t *PlanTask) checkRole(byLeader bool) error {
 // its card (Notification.CardID), so the card is over everywhere at once (resolveCard).
 func (s *Service) planPushOver(id string) { s.resolveCard(id) }
 
-// planSupervisorOrchestrates requires a supervision role and a ceiling covering every task.
+// planSupervisorOrchestrates requires a supervision role and a ceiling that covers every task.
 func (s *Service) planSupervisorOrchestrates(ctx context.Context, machine, sessionID string, tasks []PlanTask) bool {
 	if !s.hasPlanSupervisionRole(ctx, machine, sessionID) {
 		return false
@@ -1208,21 +1203,19 @@ func (s *Service) callerCapabilityCeiling(ctx context.Context, machine, sessionI
 	if home == "" {
 		home = s.directionMachine(ctx, s.settings(ctx), sessionID)
 	}
+	c, ok := proto.Session{}, false
 	if home != "" {
-		c, ok := s.nodeSession(home, sessionID)
+		c, ok = s.nodeSession(home, sessionID)
 		if !ok && !s.isMain(ctx, sessionID) {
 			c, ok = s.session(ctx, home, sessionID)
 		}
-		if ok {
-			if c.PermissionMode == "plan" && !c.Assistant && s.dispatchedAgent(ctx, home, sessionID) {
-				return "readonly", "legacy_dispatch"
-			}
-			if level := capabilityadapt.Level(false, c.PermissionMode).Level; level != "" {
-				return level, "session_mode"
-			}
-		}
 	}
-	return "readonly", "unverified"
+	trusted := s.isMain(ctx, sessionID) || s.isLeader(ctx, sessionID) || ok && c.Assistant
+	mode := ""
+	if ok {
+		mode = c.PermissionMode
+	}
+	return dispatchcap.TrustedSessionCeiling(trusted, mode)
 }
 
 func (s *Service) planCallerCapabilityCeiling(ctx context.Context, machine, sessionID string) int {
