@@ -231,10 +231,10 @@ func TestTerminalOutputAdmissionAndRenewal(t *testing.T) {
 		terminalOutputResponse(t, c, terminalOutputUnavailable)
 		terminalOutputNoCalls(t, rig.proofs)
 
-		time.Sleep(5*time.Second - time.Nanosecond)
+		time.Sleep(5*time.Second - time.Nanosecond) // sleep-ok: virtual synctest time stops just before the first renewal
 		synctest.Wait()
 		terminalOutputNoCalls(t, rig.proofs)
-		time.Sleep(time.Nanosecond)
+		time.Sleep(time.Nanosecond) // sleep-ok: virtual synctest time reaches the first renewal
 		synctest.Wait()
 		wantTerminalOutputLease(t, rig, grant, false)
 		disconnect()
@@ -293,7 +293,7 @@ func TestTerminalOutputRevocation(t *testing.T) {
 						t.Fatal("replacement watch did not change the watch binding")
 					}
 				case "permission expiry":
-					time.Sleep(2 * time.Second)
+					time.Sleep(2 * time.Second) // sleep-ok: virtual synctest time reaches the permission deadline
 				case "shutdown":
 					h.stopAllTerminalOutputs(t.Context())
 				case "new generation":
@@ -309,7 +309,7 @@ func TestTerminalOutputRevocation(t *testing.T) {
 					terminalOutputRead(t, rig.proofs)
 					terminalOutputResponse(t, c, terminalOutputUnavailable)
 				}
-				time.Sleep(15 * time.Second)
+				time.Sleep(15 * time.Second) // sleep-ok: virtual synctest time covers the full lease window
 				synctest.Wait()
 				terminalOutputNoCalls(t, rig.proofs)
 			})

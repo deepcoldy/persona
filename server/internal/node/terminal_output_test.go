@@ -125,13 +125,13 @@ func TestTerminalOutputNegotiationAndLease(t *testing.T) {
 			t.Fatal("a grant did not admit exactly once")
 		}
 		s.admitted(t, u)
-		time.Sleep(devicewire.TerminalOutputRenewal)
+		time.Sleep(devicewire.TerminalOutputRenewal) // sleep-ok: virtual synctest time reaches the renewal interval
 		wrong = u
 		wrong.Proof = localOutputSecret(20)
 		if n.applyTerminalOutput(ctx, wrong, false) || !n.applyTerminalOutput(ctx, u, false) {
 			t.Fatal("only a matching proof may renew")
 		}
-		time.Sleep(devicewire.TerminalOutputLease - time.Nanosecond)
+		time.Sleep(devicewire.TerminalOutputLease - time.Nanosecond) // sleep-ok: virtual synctest time stops just before expiry
 		synctest.Wait()
 		n.termOutput.mu.Lock()
 		active := n.termOutput.viewers[nonce] != nil
@@ -139,7 +139,7 @@ func TestTerminalOutputNegotiationAndLease(t *testing.T) {
 		if !active {
 			t.Fatal("renewed lease expired early")
 		}
-		time.Sleep(time.Nanosecond)
+		time.Sleep(time.Nanosecond) // sleep-ok: virtual synctest time reaches lease expiry
 		s.closed(t)
 		if n.applyTerminalOutput(ctx, u, false) {
 			t.Fatal("expired lease revived")
