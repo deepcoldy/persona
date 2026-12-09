@@ -871,9 +871,9 @@ func (s *Service) startTaskAgent(ctx context.Context, t *PlanTask, retry bool) (
 	if modes {
 		mode := t.Permission
 		if dispatchcap.IsPlanCapability(t.Capability) {
-			mode = "plan" // capability=plan forces the initial plan phase; it is not the legacy readonly-plan branch.
+			mode = "plan"
 		}
-		if mode == "" { // a plan saved before task_plan settled it, or a task started another way (tasks_permission.go)
+		if mode == "" {
 			if fit.AllowAll() {
 				mode = "bypassPermissions"
 			} else {

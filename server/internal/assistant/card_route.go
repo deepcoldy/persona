@@ -102,7 +102,7 @@ func (s *Service) sessionLevel(ctx context.Context, ix proto.Interaction) (strin
 }
 
 func (s *Service) directSessionLevel(ctx context.Context, ix proto.Interaction) (string, error) {
-	if readonly, err := s.startedPlanReadonly(ctx, ix.MachineID, ix.SessionID); err != nil {
+	if readonly, err := s.isReadonlyTaskSession(ctx, ix.MachineID, ix.SessionID); err != nil {
 		return "", err
 	} else if readonly {
 		return capabilityadapt.Level(true, "").Level, nil

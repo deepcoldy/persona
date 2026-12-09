@@ -556,9 +556,6 @@ func a2aPermissionRank(mode string) (int, bool) {
 	}
 }
 
-// a2aLaunchPermissionMode validates an explicit permission_mode on an A2A launch against the same unified caller
-// ceiling that resolves capability. The source is named in the refusal so the caller can see whether the limit came
-// from its own Custody dispatch record, live source evidence, or its current session mode.
 func (s *Service) a2aLaunchPermissionMode(ctx context.Context, caller a2aRef, requested string) (string, error) {
 	requested = strings.TrimSpace(requested)
 	reqRank, ok := a2aPermissionRank(requested)

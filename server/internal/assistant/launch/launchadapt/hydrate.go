@@ -57,22 +57,27 @@ func BuildLaunchFacts(snap assistantwire.LaunchFactsSnapshot) outcome.Of[launch.
 	return f.Build()
 }
 
+// normalizePlanDraft translates the explicit capability=plan request into the canonical workspace level plus the
+// initial legacy plan mode and a workspace post-plan authority. It deliberately does not run for a bare
+// permission_mode=plan, which keeps its historical readonly meaning.
+func normalizePlanDraft(in *assistantwire.LaunchDraftInput) {
+	if !strings.EqualFold(strings.TrimSpace(in.Capability), "plan") {
+		return
+	}
+	in.Capability = "workspace"
+	in.LegacyPermissionMode = "plan"
+	if strings.TrimSpace(in.PlanThen) == "" {
+		in.PlanThen = "workspace"
+	}
+}
+
 // ResolveDraft runs BuildLaunchFacts -> draftFn -> launch.Resolve -> WireResolved,
 // preserving fine-grained legacy permissions and swap notices.
 func ResolveDraft(
 	draftFn func(assistantwire.LaunchDraftInput) outcome.Of[launch.LaunchDraft, launch.Fail],
 	in assistantwire.LaunchResolveInput,
 ) (out outcome.Of[assistantwire.ResolvedLaunchWire, launch.Fail]) {
-	// capability=plan is a workspace ceiling with a mandatory initial plan phase. Normalize it before drafting so the
-	// capability ladder keeps three levels while the legacy permission projection still starts in plan mode. The
-	// post-plan authority is workspace unless the caller named a lower planThen (none is named here).
-	if strings.EqualFold(strings.TrimSpace(in.Draft.Capability), "plan") {
-		in.Draft.Capability = "workspace"
-		in.Draft.LegacyPermissionMode = "plan"
-		if strings.TrimSpace(in.Draft.PlanThen) == "" {
-			in.Draft.PlanThen = "workspace"
-		}
-	}
+	normalizePlanDraft(&in.Draft)
 	facts, ff := outcome.Unpack(BuildLaunchFacts(in.Facts))
 	if ff != nil {
 		return out.Err(ff)
