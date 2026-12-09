@@ -13,9 +13,11 @@ import (
 	"github.com/nwverse/persona/server/internal/assistant/repository"
 	"github.com/nwverse/persona/server/internal/assistantwire"
 	"github.com/nwverse/persona/server/internal/buswire"
+	"github.com/nwverse/persona/server/internal/devicewire"
 	"github.com/nwverse/persona/server/internal/i18n"
 	"github.com/nwverse/persona/server/internal/prompts"
 	"github.com/nwverse/persona/server/internal/proto"
+	"github.com/nwverse/persona/server/internal/rpc"
 	"github.com/nwverse/persona/server/internal/wireids"
 )
 
@@ -86,6 +88,9 @@ func (b *BusHub) notifyHub(event string, params any) error {
 // Answer is what the extensions ask the assistant in this process: the hub's calls they used to make over the bus
 // (channels.receive, feishu.message, inbox.collected, kb.*…), answered as the bus would.
 func (b *BusHub) Answer(ctx context.Context, method string, params json.RawMessage) (json.RawMessage, error) {
+	if method == devicewire.MethodTerminalOutput {
+		return nil, &rpc.Error{Code: "forbidden", Message: "terminal output admission requires the hub connection"}
+	}
 	out, err := b.answer(ctx, method, params)
 	if err != nil {
 		return nil, err
