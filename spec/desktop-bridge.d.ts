@@ -197,6 +197,51 @@ export interface DesktopHtmlSandbox extends DesktopHtmlSandboxStatus {
   onEvent(callback: (event: DesktopHtmlSandboxEvent) => void): () => void;
 }
 
+export interface DesktopTerminalLocalTarget {
+  /** The canonical ID of the machine running the terminal. */
+  readonly machineId: string;
+  /** The exact Hub subscription ID, including the `pane:` prefix for a standalone pane. */
+  readonly sessionId: string;
+  /** When supplied for a standalone pane, this must match the address after the `pane:` prefix. */
+  readonly paneAddress?: string;
+}
+
+/** The validated Core terminal frame. Data is standard base64 of the VT bytes. */
+export interface DesktopTerminalLocalFrame {
+  readonly session_id: string;
+  readonly epoch: string;
+  readonly seq: number;
+  readonly full: boolean;
+  readonly cols: number;
+  readonly rows: number;
+  readonly data: string;
+}
+
+export type DesktopTerminalLocalFailure =
+  | "not_authorized" | "invalid_target" | "invalid_handle" | "unavailable"
+  | "unsupported_platform" | "socket_unavailable" | "unsafe_socket" | "standby"
+  | "machine_mismatch" | "commitment_mismatch" | "not_pending" | "not_confirmed"
+  | "read_in_flight" | "protocol_error" | "overflow" | "timeout" | "closed";
+
+export interface DesktopTerminalLocal {
+  /** Reserves a Node socket. Use the nonce and machine ID for the existing Hub terminal authorization. */
+  prepare(target: DesktopTerminalLocalTarget): Promise<
+    | { readonly ok: true; readonly handle: string; readonly nonce: string; readonly machineId: string }
+    | { readonly ok: false; readonly reason: DesktopTerminalLocalFailure }
+  >;
+  /** The Hub's unpadded base64url SHA-256 commitment for this reservation. */
+  confirm(handle: string, commitment: string): Promise<
+    | { readonly ok: true }
+    | { readonly ok: false; readonly reason: DesktopTerminalLocalFailure }
+  >;
+  /** Waits for a bounded batch. A second outstanding read is refused without consuming the first read. */
+  read(handle: string): Promise<
+    | { readonly closed: false; readonly frames: readonly DesktopTerminalLocalFrame[] }
+    | { readonly closed: true; readonly reason: DesktopTerminalLocalFailure }
+  >;
+  close(handle: string): Promise<void>;
+}
+
 export interface DesktopBridge {
   dictationSupported?(): boolean;
   startDictation?(options?: { readonly lang?: string }): Promise<{ readonly ok: boolean; readonly error?: DesktopDictationErrorCode }>;
@@ -264,4 +309,6 @@ export interface DesktopBridge {
    * renderer falls back automatically to Lane 2A.
    */
   readonly htmlSandbox?: DesktopHtmlSandbox;
+  /** Read-only terminal output for a local Node. Available on macOS shells that support the bridge. */
+  readonly terminalLocal?: DesktopTerminalLocal;
 }
