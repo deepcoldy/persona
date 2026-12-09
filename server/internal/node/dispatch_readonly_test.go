@@ -60,3 +60,13 @@ func TestProjectPlansSettingsMergesWithoutTouchingUserFile(t *testing.T) {
 		t.Fatalf("inline merge = %q, %v", inline, err)
 	}
 }
+
+func TestPrepareProjectPlansDirectoryIgnoresPlanFiles(t *testing.T) {
+	n := codexTestNode(t)
+	cwd := t.TempDir()
+	n.prepareProjectPlansDirectory(cwd)
+	raw, err := os.ReadFile(filepath.Join(cwd, ".persona", "plans", ".gitignore"))
+	if err != nil || string(raw) != "*\n" {
+		t.Fatalf("plans .gitignore = %q, %v", raw, err)
+	}
+}
