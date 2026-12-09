@@ -254,7 +254,7 @@ func FormatFailureWithContext(f launch.Fail, c assistantwire.LaunchFailureContex
 	}
 	err, d := FormatFailureForModel(f, c.Lang, c.RawModel), InspectFailure(f)
 	if d.Code == assistantwire.LaunchFailCapabilityExceeded && c.CallerCeilingSource != "" {
-		if source := CeilingSourceText(c.Lang, c.CallerCeilingSource); source != "" {
+		if source := CeilingSourceText(c.Lang, c.CallerCeilingSource).Text; source != "" {
 			err = fmt.Errorf("%w %s", err, i18n.T(i18n.Lang(c.Lang), "assistant-execution.refusal_caller_ceiling_source", i18n.Args{"source": source}))
 		}
 	}
@@ -274,27 +274,28 @@ func FormatFailureWithContext(f launch.Fail, c assistantwire.LaunchFailureContex
 }
 
 // CeilingSourceText names where a caller's dispatch ceiling came from, in the caller's language. Unknown sources
-// return empty rather than inventing an authority.
-func CeilingSourceText(langCode, source string) string {
+// return empty text rather than inventing an authority. The result is the wire formatted-text contract, not a raw
+// adapter getter.
+func CeilingSourceText(langCode, source string) assistantwire.LaunchFormattedText {
 	lang := i18n.Lang(langCode)
+	text := ""
 	switch source {
 	case "custody":
-		return i18n.T(lang, "assistant-execution.ceiling_source_custody", nil)
+		text = i18n.T(lang, "assistant-execution.ceiling_source_custody", nil)
 	case "task_plan":
-		return i18n.T(lang, "assistant-execution.ceiling_source_task_plan", nil)
+		text = i18n.T(lang, "assistant-execution.ceiling_source_task_plan", nil)
 	case "source_permission":
-		return i18n.T(lang, "assistant-execution.ceiling_source_source_permission", nil)
+		text = i18n.T(lang, "assistant-execution.ceiling_source_source_permission", nil)
 	case "legacy_dispatch":
-		return i18n.T(lang, "assistant-execution.ceiling_source_legacy_dispatch", nil)
+		text = i18n.T(lang, "assistant-execution.ceiling_source_legacy_dispatch", nil)
 	case "session_mode":
-		return i18n.T(lang, "assistant-execution.ceiling_source_session_mode", nil)
+		text = i18n.T(lang, "assistant-execution.ceiling_source_session_mode", nil)
 	case "assistant_default":
-		return i18n.T(lang, "assistant-execution.ceiling_source_assistant_default", nil)
+		text = i18n.T(lang, "assistant-execution.ceiling_source_assistant_default", nil)
 	case "unverified":
-		return i18n.T(lang, "assistant-execution.ceiling_source_unverified", nil)
-	default:
-		return ""
+		text = i18n.T(lang, "assistant-execution.ceiling_source_unverified", nil)
 	}
+	return assistantwire.LaunchFormattedText{Text: text}
 }
 
 // FormatSwapNote renders a localized launcher swap notice (desktop default, missing default, or pre-formatted text).

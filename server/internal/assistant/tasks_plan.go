@@ -1222,10 +1222,7 @@ func (s *Service) callerCapabilityCeiling(ctx context.Context, machine, sessionI
 			}
 		}
 	}
-	if s.dispatchedAgent(ctx, machine, sessionID) {
-		return "readonly", "unverified"
-	}
-	return "full", "assistant_default"
+	return "readonly", "unverified"
 }
 
 func (s *Service) planCallerCapabilityCeiling(ctx context.Context, machine, sessionID string) int {

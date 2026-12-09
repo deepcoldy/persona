@@ -571,7 +571,7 @@ func (s *Service) a2aLaunchPermissionMode(ctx context.Context, caller a2aRef, re
 	}
 	ceiling, source := s.callerCapabilityCeiling(ctx, caller.Machine, caller.Session)
 	if !dispatchcap.Covers(ceiling, required) {
-		why := launchadapt.CeilingSourceText(string(s.lang(ctx)), source)
+		why := launchadapt.CeilingSourceText(string(s.lang(ctx)), source).Text
 		return "", fmt.Errorf("%w: %s", errA2AInvalid, i18n.T(s.lang(ctx), "assistant-execution.refusal_mode_exceeds_ceiling", i18n.Args{
 			"requested": requested, "ceiling": ceiling, "source": why,
 		}))
