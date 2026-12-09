@@ -494,7 +494,11 @@ private struct TabBarHost: View {
                 if shell.page == 0, !shell.moreShown, shell.pinShown == nil, !shell.chatAtRoot { model.assistantReveal += 1 }
                 shell.leaveMore()
                 shell.select(0)
-            case .messages: shell.leaveMore(); shell.select(2)
+            case .messages:
+                // Chosen again over a page its stack pushed (a Feishu chat, #26932): back to the list.
+                if shell.page == 2, !shell.moreShown, shell.pinShown == nil, !shell.messagesAtRoot { shell.messagesToRoot() }
+                shell.leaveMore()
+                shell.select(2)
             case .more: shell.showMore()
             }
         }

@@ -1170,13 +1170,16 @@ Merged as before, and the folded Duo keeps the side rail it was given (#4231).
 - **Where it shows**: each place's own root, and a page with a composer pushed onto a place, never while the keyboard
   is up, so the composer keeps its room. That is a chat wherever it was pushed from — an Agent's chat from the Agents
   list (#26673), one over the Persona conversation (an Agent under a direction in the drawer, a card, a Brief, a
-  to-do's or a knowledge entry's Agent), a side or task chat — and a space's home (#26932). The place it was pushed
-  onto is the chosen one: Agents over a chat from the Agents list, Assistant over one from the conversation. Choosing
-  that place again goes back to its root (the list, the conversation); choosing another place leaves the page where
-  it was, for its place to bring back. The page tells the shell it is on screen (`ShellBarPage`, counted per place,
+  to-do's or a knowledge entry's Agent), a side or task chat, a personal agent's session, a Feishu chat (from the
+  Messages list, a Feishu link, an Inbox item's original) — and a space's home (#26932): a pushed page with a composer
+  has the bar. The place it was pushed onto is the chosen one: Agents over a chat from the Agents list, Assistant over
+  one from the conversation, Messages over a Feishu chat from its list; in More or a pin, More or that pin, as on every
+  page there. Choosing that place again goes back to its root (the Agents list, the conversation, the Messages list); choosing another place
+  leaves the page where it was, for its place to bring back. The page tells the shell it is on screen (`ShellBarPage`, counted per place,
   since one chat can come before the one under it has gone). Any other page pushed over a place (an Inbox item, a
   to-do, a direction's page) has its own way back and no bar, and reaches the screen's foot: their feet often hold a
-  bar of their own. Messages' Feishu chats are pages of that kind. Every card of More opens
+  bar of their own. An Inbox item is one of those even when it is a Feishu message: it shows the summary with View
+  Original, and only the original, pushed, is the chat. Every card of More opens
   inside More's own stack and keeps the bar, **Health** included since #24916 (`ShellRoute.health`, `HealthPlacePage`);
   it was the one exception while its home was only the Assistant page's (`AssistantView.healthPage`). Tapping a place
   switches to it, and so does a drag across the middle of the page: the places lie side by side on the strip in the

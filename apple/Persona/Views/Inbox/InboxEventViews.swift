@@ -1093,6 +1093,9 @@ struct InboxSourcePage: View {
         case chat(LarkConversation)
         case slot(Slot)
 
+        /// The page is the chat itself, with its composer.
+        var isChat: Bool { if case .chat = self { true } else { false } }
+
         enum Slot: Equatable {
             case document, connector, moment, mail, empty
         }

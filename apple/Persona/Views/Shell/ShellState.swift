@@ -28,6 +28,10 @@ import SwiftUI
     private(set) var assistantBuilt = false
     private(set) var messagesBuilt = false
     var messagesAtRoot = true
+    /// Asks the Messages place to go back to its list: the bar's Messages chosen again over a page it pushed
+    /// (#26932). It watches the number (`LarkConversationsView`).
+    private(set) var messagesBackToRoot = 0
+    func messagesToRoot() { messagesBackToRoot += 1 }
     /// Backward-compatible aliases for existing tests.
     var feishuBuilt: Bool { messagesBuilt }
     var feishuAtRoot: Bool {

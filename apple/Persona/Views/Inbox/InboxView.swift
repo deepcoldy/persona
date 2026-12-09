@@ -2304,6 +2304,11 @@ struct InboxDestinationEnvironment: ViewModifier {
     }
 }
 
+private extension FeishuRoute {
+    /// A chat holds a composer; a document, a person and a post do not.
+    var holdsComposer: Bool { if case .chat = self { true } else { false } }
+}
+
 /// The pages the inbox opens, in either layout (`SplitNavigation`).
 struct InboxDestinations: ViewModifier {
     var accounts: [MailAccount]
@@ -2332,12 +2337,16 @@ struct InboxDestinations: ViewModifier {
             .navigationDestination(for: FeishuRoute.self) {
                 FeishuRouteView(route: $0).splitDetailPage().feishuHandlesLinks(routeOpen, manager: $0.manager)
                     .modifier(InboxDestinationEnvironment(chat: inboxChat, openFeishu: routeOpen))
+                    // A chat holds a composer: the Tab Bar layout's bar over it (#26932); a document or a person does not.
+                    .modifier(ShellBarPage(on: $0.holdsComposer))
             }
             // view original and the chain's links of an event (inbox phase 1).
             .navigationDestination(for: InboxSourceRoute.self) {
                 InboxSourcePage(route: $0, accounts: accounts, app: model).splitDetailPage()
                     .feishuHandlesLinks(routeOpen, manager: model.linkManager($0.item.manager))
                     .modifier(InboxDestinationEnvironment(chat: inboxChat, openFeishu: routeOpen))
+                    // The original of a Feishu chat is the chat, with its composer: the bar over it (#26932).
+                    .modifier(ShellBarPage(on: InboxSourcePage.Selection.of(item: $0.item, position: $0.position).isChat))
             }
             .extensionPushDestination()
     }

@@ -5968,7 +5968,9 @@ private struct AgentsDestinations: ViewModifier {
             .navigationDestination(for: MachineDetailRoute.self) { r in MachineDetailView(ref: r.ref).splitDetailPage() }
             .navigationDestination(for: MachineUsageMapRoute.self) { r in UsageMapView(route: r).splitDetailPage() }
             .navigationDestination(for: PersonalAgentsRoute.self) { _ in PersonalAgentListView().splitDetailPage() }
-            .navigationDestination(for: PersonalAgentSession.self) { s in PersonalAgentSessionView(session: s).id(s.id).splitDetailPage() }
+            .navigationDestination(for: PersonalAgentSession.self) { s in
+                PersonalAgentSessionView(session: s).id(s.id).splitDetailPage().modifier(ShellBarPage())
+            }
             .navigationDestination(for: TodoDetailRoute.self) { r in
                 TodoDetailView(todoID: r.id, openDetail: { (route: TodoDetailRoute) in path.append(route) }).splitDetailPage()
             }

@@ -344,6 +344,8 @@ private nonisolated struct MultiSourceTaskKey: Equatable, Hashable, Sendable {
 private struct LarkConversationsPage: View {
     @Environment(AppModel.self) private var model
     @Environment(\.shell) private var shell
+    /// The shell's place this list is the root of (2: Messages); nil in More, a pin or another layout.
+    @Environment(\.shellPlace) private var place
     /// iPhone Duo's bars down the side: the shell's bar is the side rail there (`ShellSideRail`).
     @Environment(\.shellRailEdge) private var railEdge
     @Environment(\.scenePhase) private var phase
@@ -650,8 +652,12 @@ private struct LarkConversationsPage: View {
                 }
             }
             }
-            .navigationDestination(for: LarkConversation.self) { LarkChatView(conversation: $0, messageComposer: true) }
-            .navigationDestination(for: PersonalAgentSession.self) { PersonalAgentSessionView(session: $0).id($0.id) }
+            .navigationDestination(for: LarkConversation.self) {
+                LarkChatView(conversation: $0, messageComposer: true).modifier(ShellBarPage())
+            }
+            .navigationDestination(for: PersonalAgentSession.self) {
+                PersonalAgentSessionView(session: $0).id($0.id).modifier(ShellBarPage())
+            }
             .navigationDestination(for: SessionKey.self) { key in ChatView(key: key).id(key).modifier(ShellBarPage()) }
             // The Messages place's list keeps the Tab Bar layout's room for the bar under itself (#26932).
             .modifier(ShellBarRoot())
@@ -680,6 +686,8 @@ private struct LarkConversationsPage: View {
             await pinsRead
         }
         .onDisappear { pins.cancelDrag(); store.holdScrolling(false); store.willChange = {} }
+        // The bar's Messages chosen again over a chat this place pushed: back to the list (#26932).
+        .onChange(of: shell?.messagesBackToRoot ?? 0) { _, _ in if place == 2 { path = NavigationPath() } }
         .onChange(of: path.isEmpty, initial: true) { _, root in
             shell?.messagesAtRoot = root
             if root { resumePaging() }
