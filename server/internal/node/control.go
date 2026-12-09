@@ -459,6 +459,11 @@ func (n *Node) startOnce(ctx context.Context, cwd, launcher, prompt, resume, wor
 		effectiveMode = n.claudeGatewayDefaultMode(ctx, launcher, cwd, execution.ConfigDir, managed, managedHere)
 	}
 	planThen := planThenOf(effectiveMode, execution.PlanThen)
+	if effectiveMode == "plan" && cwd != "" {
+		if err := os.MkdirAll(filepath.Join(cwd, filepath.FromSlash(projectPlansDirectory)), 0o700); err != nil {
+			n.logf("plan settings: create %s in %s: %v", projectPlansDirectory, cwd, err)
+		}
+	}
 	lineSpec.Mode = effectiveMode
 	line := n.claudeCommandLine(lineSpec, args+modeFlags(effectiveMode, effort)+planThenFlags(effectiveMode, planThen), localShellQuote)
 	if execution.SecretTicket != "" {

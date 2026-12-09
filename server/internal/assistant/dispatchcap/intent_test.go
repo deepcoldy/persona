@@ -4,10 +4,10 @@ import "testing"
 
 func TestPlanCapabilityIsWorkspaceNotReadonly(t *testing.T) {
 	cases := []struct {
-		name                       string
-		readonly                   bool
-		permission, capability     string
-		wantReadonly               bool
+		name                   string
+		readonly               bool
+		permission, capability string
+		wantReadonly           bool
 	}{
 		{"explicit plan capability", false, "", "plan", false},
 		{"explicit plan with plan mode", false, "plan", "plan", false},

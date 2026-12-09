@@ -741,7 +741,7 @@ func (s *Service) a2aLaunch(ctx context.Context, st a2aStore, t *a2aTask) error 
 					Runtime: launchCopy.Runtime, Channel: launchCopy.Channel, Launcher: launchCopy.Launcher, Model: launchCopy.Model,
 					Effort: launchCopy.Effort, Speed: launchCopy.Speed, Capability: launchCopy.Capability, LegacyPermissionMode: permMode,
 				},
-				DraftFn: launchadapt.DraftFromA2ASend, Target: &dev,
+				DraftFn: launchadapt.DraftFromA2ASend, FailClosedReadonly: true, EntryPoint: "a2a_send", Target: &dev,
 				IgnorePresetPermission: true, AllowUnlistedExplicitLauncher: true, AllowManagedAgyReadonly: true,
 				Caller: assistantwire.LaunchCallerInput{Ceiling: "full", ParentMachine: from.Machine, ParentSession: from.Session, Outbound: "allowed"},
 			})
