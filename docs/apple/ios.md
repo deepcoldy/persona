@@ -1145,7 +1145,10 @@ Merged as before, and the folded Duo keeps the side rail it was given (#4231).
 
 - **The bar** (`ShellTabBar`, `apple/Persona/DesignSystem/ShellTabBar.swift`): symbols only, flat along the foot with
   no capsule and no box around the chosen one (the owner, 2026-12-06: a box around it looked odd, and the places should simply lie
-  along the foot). The chosen place is in the text
+  along the foot). The whole bar floats on one inset capsule, the composer's surface (`surface(in: .capsule)`: Liquid
+  Glass in the glass styles, the style's own panel in the others, solid with Reduce Transparency, #26754), however many
+  pins it holds; the chosen place still has no capsule of its own. An Agent's chat pushed over Agents keeps the bar
+  under its composer, in the room the pages keep (#26673), so nothing in the chat sits behind it. The chosen place is in the text
   color and the others in the quiet one; chosen Assistant shows the persona's face, as the Duo's bar does. A page's
   count rests at its symbol's corner (`TabBarCount`), and More carries a dot while something under it waits on the
   owner. It is a bar of fixed items (`DESIGN_SYSTEM.md` 6.2): the default text size at every size, each name shown

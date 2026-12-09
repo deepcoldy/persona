@@ -2,10 +2,10 @@ import SwiftUI
 
 /// The phone's tab bar in the Tab Bar layout (#24480, `NavigationLayout.tabs`): the places flat along the foot, Assistant,
 /// Agents, Messages when it is on, then More, each its symbol only, the chosen one in the text color and the others in
-/// the quiet one, with no capsule and no box round the chosen one, the whole bar on one floating glass surface (#26754) (docs/apple/ios.md "Tab Bar layout"). The chosen
-/// Assistant shows the persona's face, as the iPhone Duo's tab bar does. Counts rest at the symbol's top trailing corner
-/// (`TabBarCount`): the Agents that need the user and Persona's own; More shows a dot while a page under it waits on the
-/// user (`ShellTabBar.moreWaits`).
+/// the quiet one, with no capsule and no box round the chosen one; the whole bar floats on one glass surface (#26754,
+/// docs/apple/ios.md "Tab Bar layout"). The chosen Assistant shows the persona's face, as the iPhone Duo's tab bar does.
+/// Counts rest at the symbol's top trailing corner (`TabBarCount`): the Agents that need the user and Persona's own;
+/// More shows a dot while a page under it waits on the user (`ShellTabBar.moreWaits`).
 ///
 /// A bar of fixed items (docs/design/DESIGN_SYSTEM.md 6.2): the default text size at every size, each item's name shown
 /// large on a long press, one container VoiceOver reads as a tab bar with each item's name and whether it is chosen.
