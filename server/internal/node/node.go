@@ -3210,9 +3210,9 @@ func (n *Node) handleMethod(ctx context.Context, method string, params json.RawM
 		return res, err
 	case "terminal.watch":
 		var a struct {
-			Control       *termControl            `json:"control"`
-			Pace          devicewire.TerminalPace `json:"pace"`
-			OutputWatchID string                  `json:"output_watch_id"`
+			Control       *termControl                     `json:"control"`
+			Pace          devicewire.TerminalPace          `json:"pace"`
+			OutputWatchID devicewire.TerminalOutputWatchID `json:"output_watch_id"`
 		}
 		_ = json.Unmarshal(params, &a)
 		return n.terminalWatchWithOutput(ctx, p.SessionID, a.Control, a.Pace, n.terminalOutputWatch(ctx, a.OutputWatchID))

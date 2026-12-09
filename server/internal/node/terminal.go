@@ -13,6 +13,7 @@ import (
 	"github.com/nwverse/persona/server/internal/devicewire"
 	"github.com/nwverse/persona/server/internal/host"
 	"github.com/nwverse/persona/server/internal/rpc"
+	"github.com/nwverse/persona/server/internal/wireids"
 )
 
 // The terminal tab's live stream (docs/integrations/terminal.md): while the hub watches a session's terminal, one
@@ -665,7 +666,7 @@ func (e *termEmitter) emit(f host.Frame) {
 	if n.peer == nil {
 		return
 	}
-	frame := devicewire.TerminalFrame{SessionID: e.sessionID, Epoch: e.epoch, Seq: e.seq, Full: f.Full,
+	frame := devicewire.TerminalFrame{SessionID: wireids.SessionID(e.sessionID), Epoch: e.epoch, Seq: e.seq, Full: f.Full,
 		Cols: f.Width, Rows: f.Height, Data: n.scrubB64(f.Data)}
 	raw, err := rpc.Marshal(frame)
 	if err != nil {

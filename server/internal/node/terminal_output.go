@@ -25,7 +25,7 @@ const (
 
 // Only a negotiated streaming watch on the current Manager transport may carry local output.
 type localTermWatch struct {
-	id        string
+	id        devicewire.TerminalOutputWatchID
 	machineID string
 	conn      context.Context
 	epoch     uint64
@@ -36,8 +36,8 @@ func (w *localTermWatch) live(machineID string, epoch uint64) bool {
 	return w != nil && !w.revoked && w.machineID == machineID && w.epoch == epoch && w.conn.Err() == nil
 }
 
-func (n *Node) terminalOutputWatch(ctx context.Context, watchID string) *localTermWatch {
-	if !devicewire.ValidTerminalOutputSecret(watchID) || n.peer == nil {
+func (n *Node) terminalOutputWatch(ctx context.Context, watchID devicewire.TerminalOutputWatchID) *localTermWatch {
+	if !devicewire.ValidTerminalOutputSecret(string(watchID)) || n.peer == nil {
 		return nil
 	}
 	n.mu.Lock()
@@ -207,9 +207,10 @@ func (n *Node) applyTerminalOutput(ctx context.Context, u devicewire.TerminalOut
 	}
 	n.mu.Lock()
 	defer n.mu.Unlock()
-	s := n.terms[u.SessionID]
+	machineID := u.MachineID.String()
+	s := n.terms[u.SessionID.String()]
 	if s == nil || s.output == nil || s.output.conn != rpc.ConnContext(ctx) ||
-		s.output.id != u.WatchID || s.output.machineID != u.MachineID || n.machineID != u.MachineID {
+		s.output.id != u.WatchID || s.output.machineID != machineID || n.machineID != machineID {
 		return false
 	}
 	o := &n.termOutput
@@ -220,7 +221,7 @@ func (n *Node) applyTerminalOutput(ctx context.Context, u devicewire.TerminalOut
 		return false
 	}
 	v := o.viewers[u.Nonce]
-	if v == nil || v.epoch != epoch || v.machineID != u.MachineID || !o.activeLocked(v) {
+	if v == nil || v.epoch != epoch || v.machineID != machineID || !o.activeLocked(v) {
 		return false
 	}
 	switch {

@@ -329,7 +329,7 @@ func (h *Hub) terminalSyncOnce(ctx context.Context, m *Machine, key [2]string, r
 	var output terminalOutputWatch
 	if terminalLocalOutputEnabled() {
 		if target := h.terminalOutputTarget(m); target.manager != nil {
-			output = terminalOutputWatch{newTerminalOutputSecret(), target}
+			output = terminalOutputWatch{devicewire.TerminalOutputWatchID(newTerminalOutputSecret()), target}
 			params["output_watch_id"] = output.id
 		}
 	}

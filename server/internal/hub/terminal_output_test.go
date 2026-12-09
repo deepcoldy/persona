@@ -18,14 +18,14 @@ import (
 type terminalOutputTestRig struct {
 	hub     *Hub
 	machine *Machine
-	watches chan string
+	watches chan devicewire.TerminalOutputWatchID
 	proofs  chan devicewire.TerminalOutputCall
 }
 
 func newTerminalOutputTestRig(t *testing.T, managerSupports, nodeSupports bool) *terminalOutputTestRig {
 	t.Helper()
 	h, m := termMachine()
-	rig := &terminalOutputTestRig{h, m, make(chan string, 4), make(chan devicewire.TerminalOutputCall, 16)}
+	rig := &terminalOutputTestRig{h, m, make(chan devicewire.TerminalOutputWatchID, 4), make(chan devicewire.TerminalOutputCall, 16)}
 	h.byID["other"] = newMachine(h, MachineConfig{ID: "other"})
 	h.devices.absorbed = map[string]string{"alias": "m1"}
 	h.devices.upOpen = map[string]bool{devicesOwner: true}
@@ -54,8 +54,8 @@ func newTerminalOutputTestRig(t *testing.T, managerSupports, nodeSupports bool) 
 			switch call.Method {
 			case "terminal.watch":
 				var params struct {
-					Watch   string          `json:"output_watch_id"`
-					Control json.RawMessage `json:"control"`
+					Watch   devicewire.TerminalOutputWatchID `json:"output_watch_id"`
+					Control json.RawMessage                  `json:"control"`
 				}
 				if err := json.Unmarshal(call.Params, &params); err != nil {
 					return nil, err

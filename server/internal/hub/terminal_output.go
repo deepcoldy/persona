@@ -11,6 +11,7 @@ import (
 
 	"github.com/nwverse/persona/server/internal/buswire"
 	"github.com/nwverse/persona/server/internal/devicewire"
+	"github.com/nwverse/persona/server/internal/wireids"
 )
 
 const featureTerminalReplay = "terminal_replay"
@@ -48,7 +49,7 @@ func (h *Hub) terminalOutputTarget(m *Machine) terminalOutputTarget {
 }
 
 type terminalOutputWatch struct {
-	id     string
+	id     devicewire.TerminalOutputWatchID
 	target terminalOutputTarget
 }
 
@@ -172,7 +173,7 @@ func (h *Hub) terminalOutputAuth(ctx context.Context, c *client, asked, session,
 	}
 	ctx, cancel := context.WithCancel(ctx)
 	lease := &terminalOutputLease{relay: r, watch: r.outputWatch, sub: sub, local: local, cancel: cancel, done: make(chan struct{}),
-		grant: devicewire.TerminalOutputGrant{MachineID: m.cfg.ID, SessionID: session, WatchID: r.outputWatch.id,
+		grant: devicewire.TerminalOutputGrant{MachineID: wireids.MachineID(m.cfg.ID), SessionID: wireids.SessionID(session), WatchID: r.outputWatch.id,
 			Nonce: nonce, Proof: newTerminalOutputSecret()}}
 	putEntry(&r.outputs, sub, lease)
 	t.mu.Unlock()
@@ -195,7 +196,7 @@ func terminalOutputCommitment(proof string) string {
 // terminalOutputCurrent runs under terms.mu, including immediately before
 // queueing the commitment. A grant reply cannot authorize a replacement watch.
 func (h *Hub) terminalOutputCurrent(ctx context.Context, l *terminalOutputLease) bool {
-	key := [2]string{l.grant.MachineID, l.grant.SessionID}
+	key := [2]string{l.grant.MachineID.String(), l.grant.SessionID.String()}
 	c := l.sub.client
 	if ctx.Err() != nil || !terminalLocalOutputEnabled() || c.role != roleFull || !h.terminalSocketActive(c) ||
 		h.terms.relays[key] != l.relay || l.relay.outputWatch != l.watch || l.relay.outputs[l.sub] != l {
@@ -256,7 +257,7 @@ func (h *Hub) serveTerminalOutputLease(ctx context.Context, l *terminalOutputLea
 		c.sendTerm(reply)
 		return
 	}
-	reply.Status, reply.CanonicalMachineID = terminalOutputAdmitted, l.grant.MachineID
+	reply.Status, reply.CanonicalMachineID = terminalOutputAdmitted, l.grant.MachineID.String()
 	reply.Commitment = terminalOutputCommitment(l.grant.Proof)
 	reply.LeaseMS, reply.RenewalMS = devicewire.TerminalOutputLease.Milliseconds(), devicewire.TerminalOutputRenewal.Milliseconds()
 	data, _ := json.Marshal(reply)

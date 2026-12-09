@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/nwverse/persona/server/internal/buswire"
+	"github.com/nwverse/persona/server/internal/wireids"
 )
 
 const (
@@ -22,13 +23,13 @@ var TerminalOutputMethod = buswire.Method[TerminalOutputCall, TerminalOutputGran
 
 // TerminalFrame is the canonical Node event, also sent on an admitted local output socket.
 type TerminalFrame struct {
-	SessionID string `json:"session_id"`
-	Epoch     string `json:"epoch"`
-	Seq       int    `json:"seq"`
-	Full      bool   `json:"full"`
-	Cols      int    `json:"cols"`
-	Rows      int    `json:"rows"`
-	Data      string `json:"data"`
+	SessionID wireids.SessionID `json:"session_id"`
+	Epoch     string            `json:"epoch"`
+	Seq       int               `json:"seq"`
+	Full      bool              `json:"full"`
+	Cols      int               `json:"cols"`
+	Rows      int               `json:"rows"`
+	Data      string            `json:"data"`
 }
 
 // TerminalOutputCall pins dispatch to the Manager's currently adopted Node connection.
@@ -39,23 +40,26 @@ type TerminalOutputCall struct {
 	Lease       *TerminalOutputLeaseUpdate `json:"lease,omitempty"`
 }
 
+// TerminalOutputWatchID identifies one negotiated terminal watch.
+type TerminalOutputWatchID string
+
 // TerminalOutputGrant binds an independently opened local socket to this watch.
 type TerminalOutputGrant struct {
-	MachineID string `json:"machine_id"`
-	SessionID string `json:"session_id"`
-	WatchID   string `json:"watch_id"`
-	Nonce     string `json:"nonce"`
-	Proof     string `json:"proof"`
+	MachineID wireids.MachineID     `json:"machine_id"`
+	SessionID wireids.SessionID     `json:"session_id"`
+	WatchID   TerminalOutputWatchID `json:"watch_id"`
+	Nonce     string                `json:"nonce"`
+	Proof     string                `json:"proof"`
 }
 
 // TerminalOutputLeaseUpdate renews or revokes an existing admission.
 type TerminalOutputLeaseUpdate struct {
-	MachineID string `json:"machine_id"`
-	SessionID string `json:"session_id"`
-	WatchID   string `json:"watch_id"`
-	Nonce     string `json:"nonce"`
-	Proof     string `json:"proof"`
-	Revoke    bool   `json:"revoke,omitempty"`
+	MachineID wireids.MachineID     `json:"machine_id"`
+	SessionID wireids.SessionID     `json:"session_id"`
+	WatchID   TerminalOutputWatchID `json:"watch_id"`
+	Nonce     string                `json:"nonce"`
+	Proof     string                `json:"proof"`
+	Revoke    bool                  `json:"revoke,omitempty"`
 }
 
 type TerminalOutputGranted struct {

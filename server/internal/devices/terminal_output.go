@@ -36,8 +36,9 @@ func (d *Devices) terminalOutput(ctx context.Context, p devicewire.TerminalOutpu
 		lease = *p.Lease
 		params = lease
 	}
-	m := d.machineByID(lease.MachineID)
-	if m == nil || m.cfg.ID != lease.MachineID {
+	machineID := lease.MachineID.String()
+	m := d.machineByID(machineID)
+	if m == nil || m.cfg.ID != machineID {
 		return out, &rpc.Error{Code: devicewire.CodeNoDevice, Message: "terminal output requires the canonical machine"}
 	}
 	peer := m.terminalOutputPeer(p.ConnectedAt)

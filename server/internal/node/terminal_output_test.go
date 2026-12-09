@@ -17,6 +17,7 @@ import (
 	"github.com/nwverse/persona/server/internal/host"
 	"github.com/nwverse/persona/server/internal/proto"
 	"github.com/nwverse/persona/server/internal/rpc"
+	"github.com/nwverse/persona/server/internal/wireids"
 )
 
 const outputTestSession = "test-session"
@@ -59,7 +60,7 @@ func (s *outputTestSocket) pending(t *testing.T) {
 
 func (s *outputTestSocket) admitted(t *testing.T, u devicewire.TerminalOutputLeaseUpdate) {
 	t.Helper()
-	if got := s.reply(t); got != (terminalOutputOpenReply{Proof: u.Proof, MachineID: u.MachineID, LeaseMS: 15000}) {
+	if got := s.reply(t); got != (terminalOutputOpenReply{Proof: u.Proof, MachineID: u.MachineID.String(), LeaseMS: 15000}) {
 		t.Fatalf("admission reply = %+v", got)
 	}
 }
@@ -73,11 +74,11 @@ func (s *outputTestSocket) closed(t *testing.T) {
 }
 
 func outputLease(n *Node, nonce string) devicewire.TerminalOutputLeaseUpdate {
-	return devicewire.TerminalOutputLeaseUpdate{MachineID: n.machineID, SessionID: outputTestSession,
-		WatchID: localOutputSecret(1), Nonce: nonce, Proof: localOutputSecret(2)}
+	return devicewire.TerminalOutputLeaseUpdate{MachineID: wireids.MachineID(n.machineID), SessionID: outputTestSession,
+		WatchID: devicewire.TerminalOutputWatchID(localOutputSecret(1)), Nonce: nonce, Proof: localOutputSecret(2)}
 }
 
-func installLocalOutputWatch(ctx context.Context, n *Node, id string) *termStream {
+func installLocalOutputWatch(ctx context.Context, n *Node, id devicewire.TerminalOutputWatchID) *termStream {
 	s := &termStream{output: n.terminalOutputWatch(ctx, id), cancel: func() {}}
 	n.setTermStream(outputTestSession, s)
 	return s
@@ -89,7 +90,7 @@ func TestTerminalOutputNegotiationAndLease(t *testing.T) {
 		defer cancel()
 		n := &Node{machineID: "canonical", peer: rpc.New("n", io.Discard)}
 		nonce := localOutputSecret(3)
-		for _, watchID := range []string{"", "invalid"} {
+		for _, watchID := range []devicewire.TerminalOutputWatchID{"", "invalid"} {
 			installLocalOutputWatch(ctx, n, watchID)
 			s := localOutputSocket(t, ctx, n, nonce)
 			if got := s.reply(t); got.Error == "" || got.Pending || got.Proof != "" {
@@ -99,8 +100,8 @@ func TestTerminalOutputNegotiationAndLease(t *testing.T) {
 		if got := (&standby{}).answer(sockRequest{Kind: terminalOutputOpen}); got.(map[string]any)["away"] != true {
 			t.Fatalf("standby response = %+v", got)
 		}
-		installLocalOutputWatch(ctx, n, localOutputSecret(1))
 		u := outputLease(n, nonce)
+		installLocalOutputWatch(ctx, n, u.WatchID)
 		if n.applyTerminalOutput(ctx, u, true) {
 			t.Fatal("grant without a pending socket succeeded")
 		}
@@ -112,7 +113,7 @@ func TestTerminalOutputNegotiationAndLease(t *testing.T) {
 			t.Fatal("Node accepted a non-canonical machine")
 		}
 		wrong = u
-		wrong.WatchID = localOutputSecret(20)
+		wrong.WatchID = devicewire.TerminalOutputWatchID(localOutputSecret(20))
 		if n.applyTerminalOutput(ctx, wrong, true) {
 			t.Fatal("Node accepted an obsolete watch")
 		}
@@ -174,7 +175,7 @@ func TestTerminalOutputRevocation(t *testing.T) {
 				case "pending", "granted":
 					u.Revoke = true
 					wrong := u
-					wrong.WatchID = localOutputSecret(20)
+					wrong.WatchID = devicewire.TerminalOutputWatchID(localOutputSecret(20))
 					if n.applyTerminalOutput(ctx, wrong, false) {
 						t.Fatal("obsolete watch revoked a socket")
 					}
@@ -183,9 +184,9 @@ func TestTerminalOutputRevocation(t *testing.T) {
 					}
 					u.Revoke = false
 				case "watch replacement":
-					installLocalOutputWatch(ctx, n, localOutputSecret(20))
+					installLocalOutputWatch(ctx, n, devicewire.TerminalOutputWatchID(localOutputSecret(20)))
 				case "unwatch":
-					n.terminalUnwatch(u.SessionID)
+					n.terminalUnwatch(u.SessionID.String())
 				case "disconnect":
 					cancel()
 				case "reload":
@@ -319,7 +320,7 @@ func TestTerminalOutputSlowReaderDoesNotDelayHub(t *testing.T) {
 				defer cancel()
 				var hub bytes.Buffer
 				n := &Node{machineID: "canonical", peer: rpc.New("n", &hub), secrets: newSecretStage()}
-				stream := installLocalOutputWatch(ctx, n, localOutputSecret(1))
+				stream := installLocalOutputWatch(ctx, n, devicewire.TerminalOutputWatchID(localOutputSecret(1)))
 				slow := outputLease(n, localOutputSecret(3))
 				fast := outputLease(n, localOutputSecret(4))
 				slowSock := localOutputSocket(t, ctx, n, slow.Nonce)
