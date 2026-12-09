@@ -521,9 +521,10 @@ compiles them.
 //go:build !assistant_shard || assistant_todo
 ```
 
-A build without tags (CI, the pre-merge run, gopls, `go vet`, a plain `go test`) compiles every file, as before. A
-change that only touches one cluster's tests can compile the package's sources, the untagged tests and that
-cluster's tests only; the tag to use is on the first line of the test file being changed:
+A build without tags (the pre-merge run, gopls, the default `go vet ./...` build and a plain `go test`) compiles every
+file, as before. The hosted managers, affected and core-only test shards instead compile the root package in tag
+groups, described below. A change that only touches one cluster's tests can compile the package's sources, the
+untagged tests and that cluster's tests only; the tag to use is on the first line of the test file being changed:
 
 ```sh
 cd server
@@ -538,9 +539,21 @@ Fuzz and Example functions, and accepts only the clusters above in that form (af
 prefix: `workspace_`, `decision_` and `plan_` files are todo tests, and some prefixes (`agent_`, `owner_`) are
 split between clusters. For a new test file, copy the tag of the existing test files that share the longest name
 prefix with it, or leave it untagged: every shard then compiles it, slower but complete. A shard build that fails because a test uses a helper from another
-cluster's file fails loudly at compile time; move the helper into that cluster's testkit file. CI compiles no shard,
-so `TestAssistantShardRefs` (`server/internal/archguard/assistant_shard_refs_test.go`) finds such a use from the
-source with go/parser, in well under a second: an untagged test file, or one of cluster X, that names a function,
+cluster's file fails loudly at compile time; move the helper into that cluster's testkit file. Hosted CI compiles
+these groups serially instead of building the whole test package in one compiler process. Group 0 uses
+`-tags assistant_shard` and runs the untagged tests. Groups 1..k each add one configured set of
+`assistant_<cluster>` tags and run only the test names in that listing that were not in group 0, so untagged tests
+run once and the exact `-run` sets are disjoint. `scripts/test/go_partitions.py` parses `assistantShardClusters` and
+requires the configured groups to contain every cluster exactly once; a missing, extra or repeated cluster stops the
+shard with an error instead of silently falling back to a full-package compile. The total partition budget is
+divided among the non-empty groups in proportion to their effective test counts, after reserving the partitions
+needed to keep each exact `-run` list below the per-argument size limit, and never exceeds the previous assistant
+partition count at the same CPU count. Existing `-tags` values, including `persona_core_only` supplied
+through `GOFLAGS`, are merged with the group tags rather than replaced. Tagged test files must not declare
+`func init()` or `func TestMain()`; a Python static guard in `scripts/ci/test_shards.py` checks that as well.
+`TestAssistantShardRefs` (`server/internal/archguard/assistant_shard_refs_test.go`) still checks every file from
+source with go/parser in check-fast, independently of the tags a test lane compiles: an untagged test file, or one
+of cluster X, that names a function,
 type, variable, constant, or unexported field or method only test files of other clusters declare. One mistake
 does not fail to compile: an exported method that a tagged file declares on a type every shard compiles (the fake store
 `memStore`, a source type, another cluster's type). The code type-asserts the store to optional interfaces at run
