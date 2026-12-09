@@ -428,8 +428,10 @@ func (s *Service) a2aDeliver(ctx context.Context, st a2aStore, t *a2aTask, i int
 		proceed, waitReason := s.a2aWakes.begin(to, senderKey, now)
 		if !proceed {
 			s.a2aHoldInTurn(ctx, t, i, to, from, sess) // it goes with the wake in flight's next one, or a tool call (M3)
-			if _, err := s.a2aSetWaitingReason(ctx, st, t, i, waitReason); err != nil {
-				return false, err
+			if waitReason != "" {
+				if _, err := s.a2aSetWaitingReason(ctx, st, t, i, waitReason); err != nil {
+					return false, err
+				}
 			}
 			return s.a2aExpireDelivery(ctx, st, t, i)
 		}
@@ -439,26 +441,32 @@ func (s *Service) a2aDeliver(ctx context.Context, st a2aStore, t *a2aTask, i int
 		}
 		s.putConversationCategories(ctx, to.Machine, to.Session, params)
 		if err := s.a2aAssistantWakeModel(ctx, to.Machine, to.Session, params); err != nil {
-			s.a2aWakes.finish(to, senderKey, now, true)
-			if _, setErr := s.a2aSetWaitingReason(ctx, st, t, i, "The receiving assistant conversation's model configuration could not be loaded for wake; waiting for it to become live and idle."); setErr != nil {
+			s.a2aWakes.finish(to, senderKey, now, true, a2aWakeModelWaitingReason)
+			if _, setErr := s.a2aSetWaitingReason(ctx, st, t, i, a2aWakeModelWaitingReason); setErr != nil {
 				return false, setErr
 			}
 			return s.a2aExpireDelivery(ctx, st, t, i)
 		}
 		e.Delivery, e.Attempted, e.DeliveryReason = a2aSending, time.Now().UTC(), ""
 		if err := s.a2aSave(ctx, st, t); err != nil {
-			s.a2aWakes.finish(to, senderKey, now, true)
+			s.a2aWakes.abort(to, senderKey, now)
 			return false, err
 		}
-		if more := s.inTurnBlock(ctx, to.Session, false); more != "" {
+		more, wakeClaim := s.takeInTurnForWake(ctx, st, to.Session)
+		if more != "" {
 			params["text"] = text + "\n\n" + more // M3: what else is kept for it goes in this one wake
 		}
 		taskID, seq, wakeAt := t.ID, e.Seq, now
 		go func() {
 			wakeCtx, cancel := context.WithTimeout(s.runCtx(), agentStartTimeout)
 			defer cancel()
-			noDelivery, sendErr := s.a2aSendNodeWithOutcome(wakeCtx, st, taskID, seq, to, "session.a2a.send", params, true)
-			s.a2aWakes.finish(to, senderKey, wakeAt, noDelivery)
+			receipt, reason, noDelivery, sendErr := s.a2aSendNodeWithOutcome(wakeCtx, st, taskID, seq, to, "session.a2a.send", params, true)
+			if !wakeClaim.empty() {
+				keep, keepCancel := context.WithTimeout(context.WithoutCancel(wakeCtx), 3*time.Second)
+				s.finishWakeInTurn(keep, st, wakeClaim, receipt, reason, noDelivery)
+				keepCancel()
+			}
+			s.a2aWakes.finish(to, senderKey, wakeAt, noDelivery, reason)
 			if sendErr != nil {
 				s.logf("A2A wake assistant %s: %v", taskID, sendErr)
 			}
@@ -512,17 +520,17 @@ func a2aResumeAllowed(sess proto.Session, allowSubagent bool) bool {
 }
 
 func (s *Service) a2aSendNode(ctx context.Context, st a2aStore, taskID string, seq int, to a2aRef, method string, params map[string]any) error {
-	_, err := s.a2aSendNodeWithOutcome(ctx, st, taskID, seq, to, method, params, false)
+	_, _, _, err := s.a2aSendNodeWithOutcome(ctx, st, taskID, seq, to, method, params, false)
 	return err
 }
 
-func (s *Service) a2aSendNodeWithOutcome(ctx context.Context, st a2aStore, taskID string, seq int, to a2aRef, method string, params map[string]any, assistantWake bool) (noDelivery bool, err error) {
+func (s *Service) a2aSendNodeWithOutcome(ctx context.Context, st a2aStore, taskID string, seq int, to a2aRef, method string, params map[string]any, assistantWake bool) (receipt, reason string, noDelivery bool, err error) {
 	var out struct {
 		Queued  bool
 		Session proto.Session
 	}
 	callErr := s.call(ctx, to.Machine, method, params, &out)
-	receipt, reason := a2aDelivered, ""
+	receipt, reason = a2aDelivered, ""
 	switch {
 	case callErr != nil && a2aNoDelivery(callErr):
 		noDelivery = true
@@ -549,7 +557,7 @@ func (s *Service) a2aSendNodeWithOutcome(ctx context.Context, st a2aStore, taskI
 	}
 	keep, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
 	defer cancel()
-	return noDelivery, s.a2aReceipt(keep, st, taskID, seq, receipt, reason)
+	return receipt, reason, noDelivery, s.a2aReceipt(keep, st, taskID, seq, receipt, reason)
 }
 
 func a2aMessageSource(from a2aRef) *proto.MessageSource {
