@@ -199,46 +199,37 @@ export interface DesktopHtmlSandbox extends DesktopHtmlSandboxStatus {
 
 export interface DesktopTerminalLocalTarget {
   /** The canonical ID of the machine running the terminal. */
-  readonly machineId: string;
+  machineId: string;
   /** The exact Hub subscription ID, including the `pane:` prefix for a standalone pane. */
-  readonly sessionId: string;
+  sessionId: string;
   /** When supplied for a standalone pane, this must match the address after the `pane:` prefix. */
-  readonly paneAddress?: string;
+  paneAddress?: string;
 }
 
-/** The validated Core terminal frame. Data is standard base64 of the VT bytes. */
+/** Output for the handle's session. Data is standard base64 of the VT bytes. */
 export interface DesktopTerminalLocalFrame {
-  readonly session_id: string;
-  readonly epoch: string;
-  readonly seq: number;
-  readonly full: boolean;
-  readonly cols: number;
-  readonly rows: number;
-  readonly data: string;
+  epoch: string;
+  seq: number;
+  full: boolean;
+  cols: number;
+  rows: number;
+  data: string;
 }
-
-export type DesktopTerminalLocalFailure =
-  | "not_authorized" | "invalid_target" | "invalid_handle" | "unavailable"
-  | "unsupported_platform" | "socket_unavailable" | "unsafe_socket" | "standby"
-  | "machine_mismatch" | "commitment_mismatch" | "not_pending" | "not_confirmed"
-  | "read_in_flight" | "protocol_error" | "overflow" | "timeout" | "closed";
 
 export interface DesktopTerminalLocal {
   /** Reserves a Node socket. Use the nonce and machine ID for the existing Hub terminal authorization. */
   prepare(target: DesktopTerminalLocalTarget): Promise<
-    | { readonly ok: true; readonly handle: string; readonly nonce: string; readonly machineId: string }
-    | { readonly ok: false; readonly reason: DesktopTerminalLocalFailure }
+    | { ok: true; handle: string; nonce: string; machineId: string }
+    | { ok: false; reason: "not_local" | "unavailable" | "unsupported" | "denied" | "timeout" }
   >;
   /** The Hub's unpadded base64url SHA-256 commitment for this reservation. */
   confirm(handle: string, commitment: string): Promise<
-    | { readonly ok: true }
-    | { readonly ok: false; readonly reason: DesktopTerminalLocalFailure }
+    | { ok: true }
+    | { ok: false; reason: "mismatch" | "denied" | "closed" | "timeout" | "invalid_handle" }
   >;
   /** Waits for a bounded batch. A second outstanding read is refused without consuming the first read. */
-  read(handle: string): Promise<
-    | { readonly closed: false; readonly frames: readonly DesktopTerminalLocalFrame[] }
-    | { readonly closed: true; readonly reason: DesktopTerminalLocalFailure }
-  >;
+  read(handle: string): Promise<{ frames: DesktopTerminalLocalFrame[]; closed?: boolean; reason?: string }>;
+  /** Releases a handle. Repeated calls have no effect. */
   close(handle: string): Promise<void>;
 }
 

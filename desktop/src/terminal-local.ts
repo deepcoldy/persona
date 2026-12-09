@@ -1,12 +1,14 @@
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import type { Socket } from "node:net";
 import type {
-  DesktopTerminalLocal, DesktopTerminalLocalFailure, DesktopTerminalLocalFrame, DesktopTerminalLocalTarget,
+  DesktopTerminalLocal, DesktopTerminalLocalFrame, DesktopTerminalLocalTarget,
 } from "../../spec/desktop-bridge.js";
 import { TerminalNodePathError } from "./terminal-node-path.js";
 
-type Failure = DesktopTerminalLocalFailure;
 type Reply<Method extends keyof DesktopTerminalLocal> = Awaited<ReturnType<DesktopTerminalLocal[Method]>>;
+export type TerminalLocalEnd =
+  | "not_local" | "unavailable" | "unsupported" | "denied" | "timeout"
+  | "mismatch" | "closed" | "protocol_error" | "overflow";
 export type TerminalNodeConnect = (signal: AbortSignal) => Promise<Socket>;
 
 export const TERMINAL_LOCAL_VIEWERS = 64;
@@ -15,6 +17,12 @@ const MAX_LINE = 256 * 1024; // Includes the LF, as in Core.
 const MAX_QUEUED_BYTES = 1024 * 1024;
 const MAX_QUEUED_FRAMES = 64;
 const MAX_BATCH_FRAMES = 16;
+
+export function terminalConfirmFailure(reason?: TerminalLocalEnd): Extract<Reply<"confirm">, { ok: false }> {
+  if (reason === undefined) return { ok: false, reason: "invalid_handle" };
+  if (reason === "mismatch" || reason === "denied" || reason === "timeout") return { ok: false, reason };
+  return { ok: false, reason: "closed" };
+}
 
 function record(value: unknown): Record<string, unknown> | undefined {
   return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : undefined;
@@ -28,7 +36,7 @@ export function terminalLocalTarget(value: unknown): DesktopTerminalLocalTarget 
   const target = record(value);
   if (!target || !identifier(target.machineId) || !identifier(target.sessionId)) return;
   const { machineId, sessionId, paneAddress } = target;
-  if (Object.keys(target).length !== (paneAddress === undefined ? 2 : 3)) return;
+  if (Object.keys(target).some(key => key !== "machineId" && key !== "sessionId" && key !== "paneAddress")) return;
   if (paneAddress !== undefined && (!identifier(paneAddress) ||
       (sessionId.startsWith("pane:") && sessionId !== `pane:${paneAddress}`))) return;
   return { machineId, sessionId };
@@ -49,7 +57,7 @@ function terminalFrame(value: Record<string, unknown>, sessionId: string): Deskt
   if (Object.keys(value).length !== 7 || session_id !== sessionId || !identifier(epoch) ||
       !positiveInteger(seq) || typeof full !== "boolean" || !positiveInteger(cols) || !positiveInteger(rows) ||
       typeof data !== "string" || Buffer.from(data, "base64").toString("base64") !== data) return;
-  return { session_id, epoch, seq, full, cols, rows, data };
+  return { epoch, seq, full, cols, rows, data };
 }
 
 /** Node messages are LF-delimited UTF-8 JSON. Accumulate at most one partial line. */
@@ -57,7 +65,7 @@ function receiveLines(
   socket: Socket,
   limit: number,
   receive: (value: Record<string, unknown>, bytes: number) => void,
-  stop: (reason: Failure) => void,
+  stop: (reason: TerminalLocalEnd) => void,
 ): void {
   const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
   let fragment: Buffer | undefined;
@@ -121,13 +129,12 @@ async function ping(connect: TerminalNodeConnect, signal: AbortSignal): Promise<
 
 /** One renderer reservation. Node owns the renewable lease once admission is confirmed. */
 export class TerminalLocalConnection {
-  private readonly nonce = randomBytes(32).toString("base64url");
   private readonly abort = new AbortController();
   private timer: ReturnType<typeof setTimeout> | undefined;
   private socket: Socket | undefined;
   private phase: "opening" | "proof" | "confirm" | "stream" = "opening";
   private digest: Buffer | undefined;
-  private failure: Failure | undefined;
+  private failure: TerminalLocalEnd | undefined;
   private wake: (() => void) | undefined;
   private confirming = false;
   private reading = false;
@@ -137,7 +144,7 @@ export class TerminalLocalConnection {
   constructor(
     private readonly target: DesktopTerminalLocalTarget,
     private readonly connect: TerminalNodeConnect,
-    private readonly onClosed: (reason: Failure) => void,
+    private readonly onClosed: (reason: TerminalLocalEnd) => void,
   ) {}
 
   async prepare(handle: string): Promise<Reply<"prepare">> {
@@ -145,39 +152,49 @@ export class TerminalLocalConnection {
     this.armDeadline();
     try {
       const pong = await ping(this.connect, signal);
-      if (signal.aborted) return { ok: false, reason: this.failure ?? "closed" };
-      if (pong?.standby === true) return this.reject("standby");
-      if (pong?.ok !== true || !identifier(pong.machine_id)) return this.reject("unavailable");
-      if (pong.machine_id !== this.target.machineId) return this.reject("machine_mismatch");
+      if (signal.aborted) return this.failPrepare();
+      if (pong?.ok !== true || pong.standby === true || !identifier(pong.machine_id)) return this.failPrepare();
+      if (pong.machine_id !== this.target.machineId) return this.failPrepare("not_local");
 
+      const nonce = randomBytes(32).toString("base64url");
       const socket = await this.connect(signal);
       if (signal.aborted) {
         socket.destroy();
-        return { ok: false, reason: this.failure ?? "closed" };
+        return this.failPrepare();
       }
       this.socket = socket;
       receiveLines(socket, MAX_LINE, (message, bytes) => this.receive(message, bytes), reason => this.close(reason));
-      socket.write(JSON.stringify({ kind: "terminal.output.open", input: { nonce: this.nonce } }) + "\n");
+      socket.write(JSON.stringify({ kind: "terminal.output.open", input: { nonce } }) + "\n");
       await this.waitForChange();
-      if (this.failure) return { ok: false, reason: this.failure };
-      return { ok: true, handle, nonce: this.nonce, machineId: pong.machine_id };
+      if (this.failure) return this.failPrepare();
+      return { ok: true, handle, nonce, machineId: pong.machine_id };
     } catch (error) {
-      return this.reject(this.failure ?? (error instanceof TerminalNodePathError ? error.reason : "unavailable"));
+      if (!this.failure && error instanceof TerminalNodePathError) {
+        if (error.reason === "unsafe_socket") return this.failPrepare("denied");
+        if (error.reason === "unsupported_platform") return this.failPrepare("unsupported");
+      }
+      return this.failPrepare();
     }
   }
 
   async confirm(commitment: unknown): Promise<Reply<"confirm">> {
-    if (this.failure) return { ok: false, reason: this.failure };
+    if (this.failure) return terminalConfirmFailure(this.failure);
     if (this.confirming || (this.phase !== "proof" && this.phase !== "confirm")) {
-      return { ok: false, reason: "not_pending" };
+      return { ok: false, reason: "denied" };
     }
     const expected = terminalSecret(commitment);
-    if (!expected) return this.reject("commitment_mismatch");
+    if (!expected) {
+      this.close("mismatch");
+      return terminalConfirmFailure("mismatch");
+    }
     this.confirming = true;
     if (this.phase === "proof") await this.waitForChange();
     this.confirming = false;
-    if (this.failure) return { ok: false, reason: this.failure };
-    if (!this.digest || !timingSafeEqual(this.digest, expected)) return this.reject("commitment_mismatch");
+    if (this.failure) return terminalConfirmFailure(this.failure);
+    if (!this.digest || !timingSafeEqual(this.digest, expected)) {
+      this.close("mismatch");
+      return terminalConfirmFailure("mismatch");
+    }
     this.digest = undefined;
     this.phase = "stream";
     clearTimeout(this.timer);
@@ -185,13 +202,13 @@ export class TerminalLocalConnection {
   }
 
   async read(): Promise<Reply<"read">> {
-    if (this.failure) return { closed: true, reason: this.failure };
-    if (this.phase !== "stream") return { closed: true, reason: "not_confirmed" };
-    if (this.reading) return { closed: true, reason: "read_in_flight" };
+    if (this.failure) return { frames: [], closed: true, reason: this.failure };
+    if (this.phase !== "stream") return { frames: [], reason: "not_confirmed" };
+    if (this.reading) return { frames: [], reason: "read_in_flight" };
     this.reading = true;
     try {
-      if (this.frames.length === 0) await this.waitForChange();
-      if (this.failure) return { closed: true, reason: this.failure };
+      await (this.frames.length === 0 ? this.waitForChange() : undefined);
+      if (this.failure) return { frames: [], closed: true, reason: this.failure };
       const frames: DesktopTerminalLocalFrame[] = [];
       let bytes = 0;
       for (const entry of this.frames) {
@@ -201,13 +218,13 @@ export class TerminalLocalConnection {
       }
       this.frames.splice(0, frames.length);
       this.queuedBytes -= bytes;
-      return { closed: false, frames };
+      return { frames };
     } finally {
       this.reading = false;
     }
   }
 
-  close(reason: Failure = "closed"): void {
+  close(reason: TerminalLocalEnd = "closed"): void {
     if (this.failure) return;
     this.failure = reason;
     clearTimeout(this.timer);
@@ -220,9 +237,17 @@ export class TerminalLocalConnection {
     this.onClosed(reason);
   }
 
-  private reject(reason: Failure): { ok: false; reason: Failure } {
+  private failPrepare(reason = this.failure ?? "unavailable"): Reply<"prepare"> {
     this.close(reason);
-    return { ok: false, reason };
+    switch (reason) {
+      case "denied":
+      case "not_local":
+      case "unsupported":
+      case "timeout":
+        return { ok: false, reason };
+      default:
+        return { ok: false, reason: "unavailable" };
+    }
   }
 
   private armDeadline(): void {
@@ -259,7 +284,7 @@ export class TerminalLocalConnection {
         return;
       }
       if (message.machine_id !== this.target.machineId) {
-        this.close("machine_mismatch");
+        this.close("mismatch");
         return;
       }
       this.digest = createHash("sha256").update(proof).digest();

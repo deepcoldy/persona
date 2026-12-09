@@ -16,7 +16,7 @@ const proofBytes = Buffer.alloc(32, 37);
 const proof = proofBytes.toString("base64url");
 const commitment = createHash("sha256").update(proofBytes).digest("base64url");
 const differentCommitment = Buffer.alloc(32, 23).toString("base64url");
-const frame = { session_id: target.sessionId, epoch: "epoch", seq: 1, full: true, cols: 80, rows: 24, data: "aGk=" };
+const frame = { epoch: "epoch", seq: 1, full: true, cols: 80, rows: 24, data: "aGk=" };
 
 async function runParent() {
   if (process.platform !== "darwin") {
@@ -179,15 +179,15 @@ async function runElectron(app, BrowserWindow, ipcMain) {
     });
 
     await check("missing, non-private and symlinked Node sockets are refused", async () => {
-      assert.deepEqual(await call(contents, "prepare", target), { ok: false, reason: "socket_unavailable" });
+      assert.deepEqual(await call(contents, "prepare", target), { ok: false, reason: "unavailable" });
       node = await listenNode(socketPath);
       await chmod(socketPath, 0o660);
-      assert.deepEqual(await call(contents, "prepare", target), { ok: false, reason: "unsafe_socket" });
+      assert.deepEqual(await call(contents, "prepare", target), { ok: false, reason: "denied" });
       await chmod(socketPath, 0o600);
       const realSocket = join(runtime, "real.sock");
       await rename(socketPath, realSocket);
       await symlink(realSocket, socketPath);
-      assert.deepEqual(await call(contents, "prepare", target), { ok: false, reason: "unsafe_socket" });
+      assert.deepEqual(await call(contents, "prepare", target), { ok: false, reason: "denied" });
       await rm(socketPath);
       await rename(realSocket, socketPath);
       assert.equal(node.requests.length, 0);
@@ -197,10 +197,10 @@ async function runElectron(app, BrowserWindow, ipcMain) {
       const [child] = contents.mainFrame.frames;
       assert.equal(child.url, `${hubURL}frame`);
       assert.equal(await child.executeJavaScript("typeof window.personaDesktop.terminalLocal"), "undefined");
-      assert.deepEqual(await child.executeJavaScript(`window.trySubframePrepare(${JSON.stringify(target)})`), { ok: false, reason: "not_authorized" });
+      assert.deepEqual(await child.executeJavaScript(`window.trySubframePrepare(${JSON.stringify(target)})`), { ok: false, reason: "denied" });
       for (const url of [`${hub.origin}/hub-other/`, `${hubURL}%2foutside`, `${external.origin}/hub/`]) {
         await win.loadURL(url);
-        assert.deepEqual(await call(contents, "prepare", target), { ok: false, reason: "not_authorized" });
+        assert.deepEqual(await call(contents, "prepare", target), { ok: false, reason: "denied" });
       }
       assert.equal(node.requests.length, 0);
       await win.loadURL(hubURL);
@@ -208,19 +208,26 @@ async function runElectron(app, BrowserWindow, ipcMain) {
 
     await check("standby Node does not get an output reservation", async () => {
       node.standby = true;
-      assert.equal((await call(contents, "prepare", target)).ok, false);
+      assert.deepEqual(await call(contents, "prepare", target), { ok: false, reason: "unavailable" });
       assert.deepEqual(node.requests, [{ kind: "ping" }]);
       node.standby = false;
+    });
+
+    await check("a different target machine is rejected after ping without opening local output", async () => {
+      const requestCount = node.requests.length;
+      assert.deepEqual(await call(contents, "prepare", { ...target, machineId: "different-machine" }), { ok: false, reason: "not_local" });
+      assert.deepEqual(node.requests.slice(requestCount), [{ kind: "ping" }]);
+      assert.equal(node.reservations.length, 0);
     });
 
     await check("machine and commitment mismatches close the actual Node socket", async () => {
       const wrongMachine = await prepare(contents);
       admit(wrongMachine, "different-machine");
-      assert.deepEqual(await call(contents, "confirm", wrongMachine.handle, commitment), { ok: false, reason: "machine_mismatch" });
+      assert.deepEqual(await call(contents, "confirm", wrongMachine.handle, commitment), { ok: false, reason: "mismatch" });
       await wrongMachine.closed;
       const wrongCommitment = await prepare(contents);
       admit(wrongCommitment);
-      assert.deepEqual(await call(contents, "confirm", wrongCommitment.handle, differentCommitment), { ok: false, reason: "commitment_mismatch" });
+      assert.deepEqual(await call(contents, "confirm", wrongCommitment.handle, differentCommitment), { ok: false, reason: "mismatch" });
       await wrongCommitment.closed;
     });
 
@@ -229,7 +236,7 @@ async function runElectron(app, BrowserWindow, ipcMain) {
       const other = createWindow();
       await other.loadURL(hubURL);
       assert.deepEqual(await call(other.webContents, "confirm", reservation.handle, commitment), { ok: false, reason: "invalid_handle" });
-      assert.deepEqual(await call(other.webContents, "read", reservation.handle), { closed: true, reason: "invalid_handle" });
+      assert.deepEqual(await call(other.webContents, "read", reservation.handle), { frames: [], closed: true, reason: "invalid_handle" });
       await call(other.webContents, "close", reservation.handle);
       other.destroy();
       admit(reservation);
@@ -238,7 +245,7 @@ async function runElectron(app, BrowserWindow, ipcMain) {
       await reservation.closed;
     });
 
-    await check("only the first read gets the validated frame and close releases the peer", async () => {
+    await check("the first read gets only the public frame, the duplicate is refused, and close is idempotent", async () => {
       const reservation = await prepare(contents);
       admit(reservation);
       assert.deepEqual(await call(contents, "confirm", reservation.handle, commitment), { ok: true });
@@ -248,10 +255,22 @@ async function runElectron(app, BrowserWindow, ipcMain) {
         window.firstRead = read(handle);
         return read(handle);
       })()`);
-      assert.equal(duplicate.reason, "read_in_flight");
-      reservation.send(frame);
-      assert.deepEqual(await contents.executeJavaScript("window.firstRead"), { closed: false, frames: [frame] });
-      await call(contents, "close", reservation.handle);
+      assert.deepEqual(duplicate, { frames: [], reason: "read_in_flight" });
+      reservation.send({ session_id: target.sessionId, ...frame });
+      assert.deepEqual(await contents.executeJavaScript("window.firstRead"), { frames: [frame] });
+      assert.equal(await call(contents, "close", reservation.handle), undefined);
+      await reservation.closed;
+      assert.equal(await call(contents, "close", reservation.handle), undefined);
+    });
+
+    await check("a frame for another session ends output without delivering bytes", async () => {
+      const reservation = await prepare(contents);
+      admit(reservation);
+      assert.deepEqual(await call(contents, "confirm", reservation.handle, commitment), { ok: true });
+      reservation.send({ session_id: "different-session", ...frame });
+      const reply = await call(contents, "read", reservation.handle);
+      assert.deepEqual(reply.frames, []);
+      assert.equal(reply.closed, true);
       await reservation.closed;
     });
 
@@ -267,7 +286,7 @@ async function runElectron(app, BrowserWindow, ipcMain) {
       const loaded = once(contents, "did-finish-load");
       contents.reload();
       await Promise.all([old.closed, pending.closed, loaded]);
-      assert.deepEqual(await call(contents, "read", old.handle), { closed: true, reason: "invalid_handle" });
+      assert.deepEqual(await call(contents, "read", old.handle), { frames: [], closed: true, reason: "invalid_handle" });
       node.deferPending = false;
     });
 

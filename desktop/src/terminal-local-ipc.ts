@@ -1,9 +1,9 @@
 import { randomBytes } from "node:crypto";
 import type { BrowserWindow, IpcMainInvokeEvent, WebContentsDidStartNavigationEventParams, WebFrameMain } from "electron";
-import type { DesktopTerminalLocal, DesktopTerminalLocalFailure } from "../../spec/desktop-bridge.js";
+import type { DesktopTerminalLocal } from "../../spec/desktop-bridge.js";
 import { connectPersonaNode } from "./terminal-node-path.js";
-import { TERMINAL_LOCAL_VIEWERS, TerminalLocalConnection, terminalLocalTarget } from "./terminal-local.js";
-import type { TerminalNodeConnect } from "./terminal-local.js";
+import { TERMINAL_LOCAL_VIEWERS, TerminalLocalConnection, terminalConfirmFailure, terminalLocalTarget } from "./terminal-local.js";
+import type { TerminalLocalEnd, TerminalNodeConnect } from "./terminal-local.js";
 import { inHub } from "./urls.js";
 import type { HubAddress } from "./urls.js";
 
@@ -28,7 +28,7 @@ export function installTerminalLocalIPC(
   const contents = window.webContents;
   const ipc = contents.ipc;
   const active = new Map<string, TerminalLocalConnection>();
-  const closed = new Map<string, DesktopTerminalLocalFailure>();
+  const closed = new Map<string, TerminalLocalEnd>();
   let committedFrame: WebFrameMain | undefined;
   let generation = 0;
   let navigating = false;
@@ -81,9 +81,9 @@ export function installTerminalLocalIPC(
     };
   }
 
-  ipc.handle(PREPARE, guard<Reply<"prepare">>({ ok: false, reason: "not_authorized" }, async (current, value) => {
+  ipc.handle(PREPARE, guard<Reply<"prepare">>({ ok: false, reason: "denied" }, async (current, value) => {
     const target = terminalLocalTarget(value);
-    if (!target) return { ok: false, reason: "invalid_target" };
+    if (!target) return { ok: false, reason: "denied" };
     if (active.size >= TERMINAL_LOCAL_VIEWERS) return { ok: false, reason: "unavailable" };
     const handle = randomBytes(32).toString("base64url");
     const connection = new TerminalLocalConnection(target, connect, reason => {
@@ -101,18 +101,17 @@ export function installTerminalLocalIPC(
     if (!reply.ok || !stillCurrent) closed.delete(handle);
     return reply;
   }));
-  ipc.handle(CONFIRM, guard<Reply<"confirm">>({ ok: false, reason: "not_authorized" }, async (_current, handle, commitment) => {
-    if (typeof handle !== "string") return { ok: false, reason: "invalid_handle" };
-    return await active.get(handle)?.confirm(commitment) ?? { ok: false, reason: closed.get(handle) ?? "invalid_handle" };
+  ipc.handle(CONFIRM, guard<Reply<"confirm">>({ ok: false, reason: "denied" }, (_current, handle, commitment) => {
+    if (typeof handle !== "string") return terminalConfirmFailure();
+    return active.get(handle)?.confirm(commitment) ?? terminalConfirmFailure(closed.get(handle));
   }));
-  ipc.handle(READ, guard<Reply<"read">>({ closed: true, reason: "not_authorized" }, async (_current, handle) => {
-    if (typeof handle !== "string") return { closed: true, reason: "invalid_handle" };
-    return await active.get(handle)?.read() ?? { closed: true, reason: closed.get(handle) ?? "invalid_handle" };
+  ipc.handle(READ, guard<Reply<"read">>({ frames: [], closed: true, reason: "denied" }, (_current, handle) => {
+    if (typeof handle !== "string") return { frames: [], closed: true, reason: "invalid_handle" };
+    return active.get(handle)?.read() ?? { frames: [], closed: true, reason: closed.get(handle) ?? "invalid_handle" };
   }));
   ipc.handle(CLOSE, guard(undefined, (_current, handle) => {
     if (typeof handle !== "string") return;
     active.get(handle)?.close();
-    closed.delete(handle);
   }));
 
   const dispose = () => {

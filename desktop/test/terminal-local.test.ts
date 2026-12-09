@@ -13,7 +13,8 @@ import { parseHubAddress } from "../src/urls.js";
 
 const hub = parseHubAddress("https://example.com/hub/");
 const target = { machineId: "fixture-machine", sessionId: "pane:fixture-pane", paneAddress: "fixture-pane" };
-const frame = { session_id: target.sessionId, epoch: "fixture", seq: 9, full: false, cols: 100, rows: 40, data: "YQ==" };
+const outputFrame = { epoch: "fixture", seq: 9, full: false, cols: 100, rows: 40, data: "YQ==" };
+const frame = { session_id: target.sessionId, ...outputFrame };
 const proofBytes = Buffer.alloc(32, 17);
 const proof = { proof: proofBytes.toString("base64url"), machine_id: target.machineId, lease_ms: 15_000 };
 const commitment = createHash("sha256").update(proofBytes).digest("base64url");
@@ -122,6 +123,7 @@ test("sandboxed CommonJS preload calls only the four fixed terminal channels", a
     });
     assert.ok(bridge);
     assert.equal(bridge.version, 1);
+    assert.equal("machineId" in bridge, false);
     const terminal = bridge.terminalLocal;
     if (platform !== "darwin" || !isMainFrame) {
       assert.equal(terminal, undefined);
@@ -143,9 +145,9 @@ test("sandboxed CommonJS preload calls only the four fixed terminal channels", a
 test("every entry rejects a different window, iframe, opaque origin, or sibling prefix", async t => {
   const { frame, event, invoke, sockets } = windowFixture(t);
   const denied = async (sender: unknown) => {
-    assert.deepEqual(await invoke("prepare", [target], sender), { ok: false, reason: "not_authorized" });
-    assert.deepEqual(await invoke("confirm", ["handle", commitment], sender), { ok: false, reason: "not_authorized" });
-    assert.deepEqual(await invoke("read", ["handle"], sender), { closed: true, reason: "not_authorized" });
+    assert.deepEqual(await invoke("prepare", [target], sender), { ok: false, reason: "denied" });
+    assert.deepEqual(await invoke("confirm", ["handle", commitment], sender), { ok: false, reason: "denied" });
+    assert.deepEqual(await invoke("read", ["handle"], sender), { frames: [], closed: true, reason: "denied" });
     assert.equal(await invoke("close", ["handle"], sender), undefined);
   };
   await denied({ ...event, sender: {} });
@@ -170,21 +172,42 @@ test("an old document cannot receive an async reply even when Electron reuses th
   opening.send(line({ pending: true }));
   fixture.contents.emit("did-start-navigation", { isMainFrame: true, isSameDocument: false });
   fixture.contents.emit("did-navigate");
-  assert.deepEqual(await pending, { ok: false, reason: "not_authorized" });
+  assert.deepEqual(await pending, { ok: false, reason: "denied" });
   assert.ok(opening.destroyed);
 });
 
-test("standby, a noncanonical target and a different proof machine never admit output", async t => {
-  const standby = windowFixture(t, { ping: { ok: true, standby: true } });
-  assert.deepEqual(await standby.bridge.prepare(target), { ok: false, reason: "standby" });
-  assert.equal(standby.sockets.length, 1);
+test("an unavailable local machine ID or a remote target never opens an output socket", async t => {
+  for (const ping of [{ ok: true, standby: true }, { ok: true }, { ok: false }]) {
+    const fixture = windowFixture(t, { ping });
+    assert.deepEqual(await fixture.bridge.prepare(target), { ok: false, reason: "unavailable" });
+    assert.equal(fixture.sockets.length, 1);
+  }
   const wrongTarget = windowFixture(t);
-  assert.deepEqual(await wrongTarget.bridge.prepare({ ...target, machineId: "different" }), { ok: false, reason: "machine_mismatch" });
+  assert.deepEqual(await wrongTarget.bridge.prepare({ ...target, machineId: "different" }), { ok: false, reason: "not_local" });
   assert.equal(wrongTarget.sockets.length, 1);
+  assert.deepEqual(wrongTarget.sockets[0]?.requests, [{ kind: "ping" }]);
+});
+
+test("a different proof machine produces a mismatch and closes the socket", async t => {
   const fixture = windowFixture(t);
   const { handle, stream } = await prepare(fixture);
   stream.send(line({ ...proof, machine_id: "different" }));
-  assert.deepEqual(await fixture.bridge.confirm(handle, commitment), { ok: false, reason: "machine_mismatch" });
+  assert.deepEqual(await fixture.bridge.confirm(handle, commitment), { ok: false, reason: "mismatch" });
+  assert.equal(stream.destroyed, true);
+});
+
+test("a pending prepare or confirm reports timeout and releases its output socket", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const opening = windowFixture(t, { pending: false });
+  const pending = opening.bridge.prepare(target);
+  await new Promise<void>(resolve => setImmediate(resolve));
+  const reserved = windowFixture(t);
+  const { handle, stream } = await prepare(reserved);
+  const confirming = reserved.bridge.confirm(handle, commitment);
+  t.mock.timers.tick(15_000);
+  assert.deepEqual(await pending, { ok: false, reason: "timeout" });
+  assert.deepEqual(await confirming, { ok: false, reason: "timeout" });
+  assert.equal(opening.sockets[1]?.destroyed, true);
   assert.equal(stream.destroyed, true);
 });
 
@@ -193,8 +216,8 @@ test("proof stays in main, and mismatched or malformed commitments close the soc
     const fixture = windowFixture(t);
     const { handle, stream } = await prepare(fixture);
     stream.send(line(proof) + line(frame));
-    assert.deepEqual(await fixture.bridge.read(handle), { closed: true, reason: "not_confirmed" });
-    assert.deepEqual(await fixture.bridge.confirm(handle, invalid), { ok: false, reason: "commitment_mismatch" });
+    assert.deepEqual(await fixture.bridge.read(handle), { frames: [], reason: "not_confirmed" });
+    assert.deepEqual(await fixture.bridge.confirm(handle, invalid), { ok: false, reason: "mismatch" });
     assert.equal(stream.destroyed, true);
   }
 });
@@ -208,25 +231,31 @@ test("reads are single-flight and preserve exact batched frames across line spli
   stream.send(encoded.slice(7));
   assert.deepEqual(await confirmed, { ok: true });
   const first = fixture.bridge.read(handle);
-  assert.deepEqual(await fixture.bridge.read(handle), { closed: true, reason: "read_in_flight" });
-  const rebuilt = { ...frame, epoch: "new-epoch", seq: 1, full: true, data: "" };
-  const frames = [frame, rebuilt, ...Array.from({ length: 16 }, (_, index) => ({ ...rebuilt, seq: index + 2, full: false }))];
-  stream.send(frames.map(line).join(""));
-  assert.deepEqual(await first, { closed: false, frames: frames.slice(0, 16) });
-  assert.deepEqual(await fixture.bridge.read(handle), { closed: false, frames: frames.slice(16) });
+  assert.deepEqual(await fixture.bridge.read(handle), { frames: [], reason: "read_in_flight" });
+  const rebuilt = { ...outputFrame, epoch: "new-epoch", seq: 1, full: true, data: "" };
+  const frames = [outputFrame, rebuilt, ...Array.from({ length: 16 }, (_, index) => ({ ...rebuilt, seq: index + 2, full: false }))];
+  stream.send(frames.map(value => line({ session_id: target.sessionId, ...value })).join(""));
+  assert.deepEqual(await first, { frames: frames.slice(0, 16) });
+  assert.deepEqual(await fixture.bridge.read(handle), { frames: frames.slice(16) });
+  const waiting = fixture.bridge.read(handle);
+  await fixture.bridge.close(handle);
   await fixture.bridge.close(handle);
   assert.equal(stream.destroyed, true);
+  const closed = { frames: [], closed: true, reason: "closed" };
+  assert.deepEqual(await waiting, closed);
+  assert.deepEqual(await fixture.bridge.read(handle), closed);
+  assert.deepEqual(await fixture.bridge.confirm(handle, commitment), { ok: false, reason: "closed" });
 });
 
 test("the read batch also stops at its byte limit", async t => {
   const fixture = windowFixture(t);
   const { handle, stream } = await prepare(fixture);
-  const large = { ...frame, data: Buffer.alloc(150_000).toString("base64") };
+  const large = { ...outputFrame, data: Buffer.alloc(150_000).toString("base64") };
   const next = { ...large, seq: large.seq + 1 };
-  stream.send(line(proof) + line(large) + line(next));
+  stream.send(line(proof) + line({ session_id: target.sessionId, ...large }) + line({ session_id: target.sessionId, ...next }));
   assert.deepEqual(await fixture.bridge.confirm(handle, commitment), { ok: true });
-  assert.deepEqual(await fixture.bridge.read(handle), { closed: false, frames: [large] });
-  assert.deepEqual(await fixture.bridge.read(handle), { closed: false, frames: [next] });
+  assert.deepEqual(await fixture.bridge.read(handle), { frames: [large] });
+  assert.deepEqual(await fixture.bridge.read(handle), { frames: [next] });
 });
 
 test("oversized or malformed frames and queue overflow discard pending output", async t => {
@@ -248,7 +277,7 @@ test("oversized or malformed frames and queue overflow discard pending output", 
     assert.deepEqual(await fixture.bridge.confirm(handle, commitment), { ok: true });
     stream.send(line(frame));
     stream.send(bytes);
-    assert.deepEqual(await fixture.bridge.read(handle), { closed: true, reason });
+    assert.deepEqual(await fixture.bridge.read(handle), { frames: [], closed: true, reason });
     assert.ok(stream.destroyed);
   }
 });
@@ -273,7 +302,7 @@ test("navigation, crash, and window close cancel outstanding reads and release s
       fixture.window.emit(retire);
     }
     assert.ok(stream.destroyed);
-    assert.deepEqual(await reading, { closed: true, reason: "not_authorized" });
+    assert.deepEqual(await reading, { frames: [], closed: true, reason: "denied" });
     if (retire === "closed") assert.equal(fixture.handlers.size, 0);
   }
 });

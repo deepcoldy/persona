@@ -56,11 +56,11 @@ const terminalLocal = Object.freeze({
   },
   confirm(handle, commitment) {
     return ipcRenderer.invoke("desktop:terminal-local-confirm", handle, commitment)
-      .catch(() => ({ ok: false, reason: "unavailable" }));
+      .catch(() => ({ ok: false, reason: "closed" }));
   },
   read(handle) {
     return ipcRenderer.invoke("desktop:terminal-local-read", handle)
-      .catch(() => ({ closed: true, reason: "unavailable" }));
+      .catch(() => ({ frames: [], closed: true, reason: "closed" }));
   },
   close(handle) {
     return ipcRenderer.invoke("desktop:terminal-local-close", handle).catch(() => undefined);
